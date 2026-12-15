@@ -8,7 +8,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/kkdai/youtube/v2 v2.10.8
 	github.com/steipete/sweetcookie v0.2.0
-	golang.org/x/sys v0.49.0
+	golang.org/x/sys v0.51.0
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
 	modernc.org/sqlite v1.59.0
 )
