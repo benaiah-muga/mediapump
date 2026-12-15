@@ -134,6 +134,8 @@ try {
     headless: true,
     args: launchArgs,
     viewport: { width: 1440, height: 1000 },
+    // Audit steady-state colors instead of transient fade-in opacity.
+    reducedMotion: "reduce",
   });
   const page = browserContext.pages()[0] ?? (await browserContext.newPage());
   page.setDefaultTimeout(30000);
