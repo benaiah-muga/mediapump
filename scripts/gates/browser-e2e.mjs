@@ -3,6 +3,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
 import {
   apiClient, findTool, generateFixture, makeTemp, readToken, repoRoot, run, startDaemon, startFixtureServer, waitFor,
 } from "./lib.mjs";
@@ -70,7 +71,13 @@ try {
   const ffmpeg = findTool("ffmpeg", "MEDIAPUMP_FFMPEG_PATH");
   const ffprobe = findTool("ffprobe", "MEDIAPUMP_FFPROBE_PATH");
   const chrome = chromeCandidates();
-  console.log(`tools: chrome=${chrome}`);
+  let chromeVersion = "unknown";
+  try {
+    chromeVersion = execFileSync(chrome, ["--version"], { encoding: "utf8" }).trim();
+  } catch {
+    // The launch below reports the useful error if the browser cannot run.
+  }
+  console.log(`tools: chrome=${chrome} (${chromeVersion})`);
 
   tempDir = await makeTemp("mediapump-e2e-gate-");
   const webDir = path.join(repoRoot, "web");
@@ -198,7 +205,19 @@ try {
   const audit = async (label) => {
     const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
     if (result.violations.length > 0) {
-      throw new Error(`${label} accessibility violations: ${result.violations.map((violation) => `${violation.id} (${violation.nodes.length})`).join(", ")}`);
+      const details = result.violations
+        .map((violation) => {
+          const nodes = violation.nodes
+            .slice(0, 8)
+            .map((node) => {
+              const summary = (node.failureSummary ?? "").replace(/\s+/g, " ").slice(0, 240);
+              return `${node.target.join(" ")}${summary ? `: ${summary}` : ""}`;
+            })
+            .join(" | ");
+          return `${violation.id} (${violation.nodes.length}) ${nodes}`;
+        })
+        .join("; ");
+      throw new Error(`${label} accessibility violations: ${details}`);
     }
     return result;
   };
