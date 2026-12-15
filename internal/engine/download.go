@@ -504,14 +504,29 @@ func downloadStream(ctx context.Context, client *http.Client, stream *downloadSo
 		}
 	}
 	headers := downloadHeaders(format)
-	limitBytes := float64(limitKbps) * 1000 / 8
-	for attempt := 0; attempt < 2; attempt++ {
+	rate := newDownloadRate(limitKbps)
+	total := format.Filesize
+	chunked := total > 0 && downloadChunkSize > 0
+	baseReported := false
+	rangeResets := 0
+	for chunks := 0; chunks < 1_000_000; chunks++ {
 		requestHeaders := make(map[string]string, len(headers)+1)
 		for k, v := range headers {
 			requestHeaders[k] = v
 		}
-		if offset > 0 {
+		rangeRequested := false
+		if chunked {
+			end := offset + downloadChunkSize - 1
+			if end >= total {
+				end = total - 1
+			}
+			if end >= offset {
+				requestHeaders["Range"] = fmt.Sprintf("bytes=%d-%d", offset, end)
+				rangeRequested = true
+			}
+		} else if offset > 0 {
 			requestHeaders["Range"] = fmt.Sprintf("bytes=%d-", offset)
+			rangeRequested = true
 		}
 		resp, err := doRequest(ctx, client, http.MethodGet, format.DirectURL, requestHeaders)
 		if err != nil {
@@ -520,21 +535,31 @@ func downloadStream(ctx context.Context, client *http.Client, stream *downloadSo
 		if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable && offset > 0 {
 			_ = readErrorBody(resp, 4096, downloadIdleTimeout)
 			resp.Body.Close()
-			if format.Filesize > 0 && offset >= format.Filesize {
+			if total > 0 && offset >= total {
+				if !baseReported {
+					tracker.add(offset)
+					if stream.Unknown {
+						tracker.resolveUnknown(total)
+					}
+					baseReported = true
+				}
 				if err := os.Rename(part, dest); err != nil {
 					return fmt.Errorf("finalize source: %w", err)
 				}
-				tracker.add(offset)
-				if stream.Unknown {
-					tracker.resolveUnknown(offset)
-				}
 				return nil
+			}
+			if baseReported {
+				return errors.New("download range is no longer available")
 			}
 			_ = os.Remove(part)
 			offset = 0
+			rangeResets++
+			if rangeResets > 2 {
+				return errors.New("download could not be resumed")
+			}
 			continue
 		}
-		usableStatus := resp.StatusCode == http.StatusOK || (resp.StatusCode == http.StatusPartialContent && offset > 0)
+		usableStatus := resp.StatusCode == http.StatusOK || (resp.StatusCode == http.StatusPartialContent && rangeRequested)
 		if !usableStatus {
 			body := readErrorBody(resp, 4096, downloadIdleTimeout)
 			resp.Body.Close()
@@ -545,31 +570,49 @@ func downloadStream(ctx context.Context, client *http.Client, stream *downloadSo
 			resp.Body.Close()
 			return fmt.Errorf("%s returned an unexpected %s document instead of media", safeHost(format.DirectURL), contentType)
 		}
-		fullLength := resp.ContentLength
+		responseTotal := resp.ContentLength
 		switch resp.StatusCode {
 		case http.StatusPartialContent:
 			if value := resp.Header.Get("Content-Range"); value != "" {
 				if start := contentRangeStart(value); start >= 0 && start != offset {
 					resp.Body.Close()
+					if baseReported {
+						return errors.New("download range changed while resuming")
+					}
 					_ = os.Remove(part)
 					offset = 0
+					rangeResets++
+					if rangeResets > 2 {
+						return errors.New("download could not be resumed")
+					}
 					continue
 				}
-				if total := contentRangeTotal(value); total > 0 {
-					fullLength = total
+				if value := contentRangeTotal(value); value > 0 {
+					responseTotal = value
+					total = value
 				}
 			}
 		case http.StatusOK:
+			if baseReported && offset > 0 {
+				resp.Body.Close()
+				return errors.New("server stopped honoring byte ranges")
+			}
 			offset = 0
+			if total <= 0 && responseTotal > 0 {
+				total = responseTotal
+			}
 		}
-		if offset > 0 {
-			tracker.add(offset)
-		}
-		if stream.Unknown && fullLength > 0 {
-			tracker.resolveUnknown(fullLength)
+		if !baseReported {
+			if offset > 0 {
+				tracker.add(offset)
+			}
+			if stream.Unknown && responseTotal > 0 {
+				tracker.resolveUnknown(responseTotal)
+			}
+			baseReported = true
 		}
 		flags := os.O_CREATE | os.O_WRONLY
-		if resp.StatusCode == http.StatusPartialContent {
+		if resp.StatusCode == http.StatusPartialContent && offset > 0 {
 			flags |= os.O_APPEND
 		} else {
 			flags |= os.O_TRUNC
@@ -580,7 +623,7 @@ func downloadStream(ctx context.Context, client *http.Client, stream *downloadSo
 			return fmt.Errorf("open partial media: %w", err)
 		}
 		watchdog := startDownloadWatchdog(resp.Body, downloadIdleTimeout)
-		written, copyErr := copyResponse(ctx, watchdog.reader(), file, tracker, limitBytes, watchdog.touch)
+		written, copyErr := copyResponse(ctx, watchdog.reader(), file, tracker, rate, watchdog.touch)
 		watchdog.stop()
 		closeErr := file.Close()
 		resp.Body.Close()
@@ -593,8 +636,19 @@ func downloadStream(ctx context.Context, client *http.Client, stream *downloadSo
 		if closeErr != nil {
 			return fmt.Errorf("close partial media: %w", closeErr)
 		}
-		if format.Filesize > 0 && written+offset != format.Filesize {
-			return fmt.Errorf("download ended after %d of %d bytes", written+offset, format.Filesize)
+		offset += written
+		if resp.StatusCode == http.StatusPartialContent && chunked && total > 0 && offset < total {
+			if written == 0 {
+				return errors.New("server returned no media for a byte range")
+			}
+			continue
+		}
+		expected := total
+		if expected <= 0 {
+			expected = format.Filesize
+		}
+		if expected > 0 && offset != expected {
+			return fmt.Errorf("download ended after %d of %d bytes", offset, expected)
 		}
 		if err := os.Rename(part, dest); err != nil {
 			return fmt.Errorf("finalize source: %w", err)
@@ -604,10 +658,34 @@ func downloadStream(ctx context.Context, client *http.Client, stream *downloadSo
 	return errors.New("download could not be resumed")
 }
 
-func copyResponse(ctx context.Context, body io.Reader, file *os.File, tracker *progressTracker, limitBytes float64, activity func()) (int64, error) {
+type downloadRate struct {
+	limitBytes float64
+	total      int64
+	start      time.Time
+}
+
+func newDownloadRate(limitKbps int) *downloadRate {
+	if limitKbps <= 0 {
+		return nil
+	}
+	return &downloadRate{limitBytes: float64(limitKbps) * 1000 / 8, start: time.Now()}
+}
+
+func (r *downloadRate) wait(ctx context.Context, n int64, activity func()) error {
+	if r == nil || r.limitBytes <= 0 || n <= 0 {
+		return nil
+	}
+	r.total += n
+	target := time.Duration(float64(r.total) / r.limitBytes * float64(time.Second))
+	if delay := target - time.Since(r.start); delay > 0 {
+		return sleepContext(ctx, delay, activity)
+	}
+	return nil
+}
+
+func copyResponse(ctx context.Context, body io.Reader, file *os.File, tracker *progressTracker, rate *downloadRate, activity func()) (int64, error) {
 	buf := make([]byte, 256*1024)
 	var written int64
-	sessionStart := time.Now()
 	for {
 		n, readErr := body.Read(buf)
 		if n > 0 {
@@ -616,13 +694,8 @@ func copyResponse(ctx context.Context, body io.Reader, file *os.File, tracker *p
 			}
 			written += int64(n)
 			tracker.add(int64(n))
-			if limitBytes > 0 {
-				target := time.Duration(float64(written) / limitBytes * float64(time.Second))
-				if delay := target - time.Since(sessionStart); delay > 0 {
-					if err := sleepContext(ctx, delay, activity); err != nil {
-						return written, err
-					}
-				}
+			if err := rate.wait(ctx, int64(n), activity); err != nil {
+				return written, err
 			}
 		}
 		if readErr != nil {
@@ -662,6 +735,7 @@ func sleepContext(ctx context.Context, duration time.Duration, activity func()) 
 }
 
 var downloadIdleTimeout = 60 * time.Second
+var downloadChunkSize int64 = 10 << 20
 var sidecarFetchTimeout = 60 * time.Second
 
 func readErrorBody(resp *http.Response, limit int64, timeout time.Duration) []byte {

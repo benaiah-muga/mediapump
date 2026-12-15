@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   apiClient, findTool, generateFixture, makeTemp, readToken, repoRoot, run, startDaemon, startFixtureServer, waitFor,
 } from "./lib.mjs";
@@ -11,10 +12,77 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+function runAsync(command, args, { env, timeoutMs = 120000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, timeoutMs);
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk.toString();
+    });
+    child.once("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once("close", (status) => {
+      clearTimeout(timer);
+      if (timedOut) {
+        reject(new Error(`${command} timed out after ${timeoutMs}ms`));
+        return;
+      }
+      resolve({ status, stdout, stderr });
+    });
+  });
+}
+
 function probe(ffprobe, file) {
   const result = spawnSync(ffprobe, ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", file], { encoding: "utf8" });
   if (result.status !== 0) throw new Error(`ffprobe failed for ${file}: ${result.stderr}`);
   return JSON.parse(result.stdout);
+}
+
+function startSlowFixtureServer(file) {
+  const data = fs.readFileSync(file);
+  const server = http.createServer((req, res) => {
+    if (req.url !== "/slow.mp4") {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const headers = { "Content-Type": "video/mp4", "Content-Length": String(data.length) };
+    res.writeHead(200, headers);
+    if (req.method === "HEAD") {
+      res.end();
+      return;
+    }
+    let offset = 0;
+    const timer = setInterval(() => {
+      if (offset >= data.length) {
+        clearInterval(timer);
+        res.end();
+        return;
+      }
+      const next = Math.min(offset + 16384, data.length);
+      res.write(data.subarray(offset, next));
+      offset = next;
+    }, 100);
+    res.on("close", () => clearInterval(timer));
+  });
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      resolve({ url: `http://127.0.0.1:${address.port}`, close: () => new Promise((done) => server.close(done)) });
+    });
+  });
 }
 
 let tempDir;
@@ -100,6 +168,81 @@ try {
   assert(convertedFile.container === "mp3", `converted library container = ${convertedFile.container}, want mp3`);
   console.log(`conversion complete: ${convertedFile.title} (${audioStream.codec_name}, ${convertedFile.size} bytes)`);
   console.log(`ffprobe conversion: ${convertedProbe.streams.map((stream) => `${stream.codec_type}:${stream.codec_name}`).join(", ")}`);
+
+  const cliData = path.join(tempDir, "cli-data");
+  const cliDownloadDir = path.join(tempDir, "cli-downloads");
+  const cliEnv = { ...process.env, ...toolEnv };
+  const listing = await runAsync(binary, ["download", "-F", fixtureUrl, "--data-dir", cliData, "--download-dir", cliDownloadDir], {
+    env: cliEnv, timeoutMs: 60000,
+  });
+  assert(listing.status === 0, `CLI format listing failed: ${listing.stderr}`);
+  assert(/Formats:\s+1\b/.test(listing.stdout), `CLI format listing did not show the fixture format: ${listing.stdout}`);
+  console.log("cli: download command listed formats");
+
+  const cli = await runAsync(binary, [
+    fixtureUrl, "--data-dir", cliData, "--download-dir", cliDownloadDir,
+    "--flat", "--profile", "small-size",
+  ], { env: cliEnv, timeoutMs: 120000 });
+  assert(cli.status === 0, `CLI download failed: ${cli.stderr}`);
+  const outputMatch = /^Downloaded: (.+)$/m.exec(cli.stdout);
+  assert(outputMatch, `CLI did not report a downloaded path: ${cli.stdout}`);
+  const cliOutput = outputMatch[1].trim();
+  assert(fs.existsSync(cliOutput), `CLI output is missing: ${cliOutput}`);
+  const cliFiles = fs.readdirSync(cliDownloadDir).filter((name) => name.endsWith(".mp4"));
+  assert(cliFiles.length === 1, `CLI download files = ${cliFiles.join(", ")}`);
+  const cliProbe = probe(ffprobe, cliOutput);
+  assert(cliProbe.streams.some((stream) => stream.codec_type === "video"), "CLI output has no video stream");
+  assert(cliProbe.streams.some((stream) => stream.codec_type === "audio"), "CLI output has no audio stream");
+  console.log(`cli: downloaded ${path.basename(cliOutput)}`);
+
+  const cliDaemon = await startDaemon({ binary, dataDir: cliData, downloadDir: cliDownloadDir, env: toolEnv });
+  try {
+    const cliToken = readToken(binary, cliData, toolEnv);
+    const cliApi = apiClient(cliDaemon.baseUrl, cliToken);
+    const cliLibrary = await cliApi.get("/library?limit=20");
+    const cliItem = cliLibrary.items.find((item) => item.path === cliOutput);
+    assert(cliItem, "CLI download was not added to the library");
+    console.log(`cli: library ingest passed (${cliItem.title})`);
+  } finally {
+    await cliDaemon.stop();
+  }
+  const slowServer = await startSlowFixtureServer(path.join(fixtureDir, "fixture.mp4"));
+  try {
+    const concurrentDir = path.join(tempDir, "cli-concurrent");
+    const concurrentArgs = [
+      "download", `${slowServer.url}/slow.mp4`, "--data-dir", cliData, "--download-dir", concurrentDir,
+      "--flat", "--no-library", "--quiet", "--profile", "small-size",
+    ];
+    const [first, second] = await Promise.all([
+      runAsync(binary, concurrentArgs, { env: cliEnv, timeoutMs: 120000 }),
+      runAsync(binary, concurrentArgs, { env: cliEnv, timeoutMs: 120000 }),
+    ]);
+    const statuses = [first.status, second.status].sort((a, b) => a - b);
+    assert(statuses[0] === 0 && statuses[1] === 1, `concurrent CLI statuses = ${statuses.join(", ")}`);
+    const busy = [first, second].find((item) => item.status !== 0);
+    assert(/already running/.test(busy.stderr), `busy CLI did not explain the lock: ${busy.stderr}`);
+    const concurrentFiles = fs.readdirSync(concurrentDir).filter((name) => name.endsWith(".mp4"));
+    assert(concurrentFiles.length === 1, `concurrent CLI files = ${concurrentFiles.join(", ")}`);
+    assert(fs.readdirSync(concurrentDir).some((name) => name.endsWith(".lock")), "CLI lock file was not retained");
+    const concurrentProbe = probe(ffprobe, path.join(concurrentDir, concurrentFiles[0]));
+    assert(concurrentProbe.streams.some((stream) => stream.codec_type === "video"), "concurrent CLI output has no video stream");
+    console.log("cli: concurrent same-command lock passed");
+  } finally {
+    await slowServer.close();
+  }
+
+  const installDir = path.join(tempDir, "installed-bin");
+  run("make", ["install", `BINDIR=${installDir}`]);
+  const installedBinary = path.join(installDir, "mediapumpd");
+  assert(fs.existsSync(installedBinary), "make install did not create mediapumpd");
+  const releaseVersion = JSON.parse(fs.readFileSync(path.join(repoRoot, "web/package.json"), "utf8")).version;
+  const installedVersion = spawnSync("mediapumpd", ["version"], {
+    env: { ...cliEnv, PATH: `${installDir}${path.delimiter}${process.env.PATH ?? ""}` },
+    encoding: "utf8", timeout: 60000,
+  });
+  assert(installedVersion.status === 0, `installed mediapumpd failed: ${installedVersion.stderr}`);
+  assert(installedVersion.stdout.includes(`mediapumpd ${releaseVersion}`), `installed version = ${installedVersion.stdout}`);
+  console.log(`install: installed mediapumpd ${releaseVersion} and resolved it from PATH`);
   console.log("media pipeline gate passed");
 } catch (error) {
   console.error(`media pipeline gate failed: ${error.message}`);

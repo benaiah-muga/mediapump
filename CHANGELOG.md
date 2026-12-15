@@ -4,6 +4,34 @@ All notable changes to Mediapump are documented here. The format is based on [Ke
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-16
+
+This release fixes YouTube downloads that stopped with HTTP 403 partway through and adds a direct command-line downloader.
+
+### Fixed
+
+- **YouTube full-range playback**
+  - YouTube video, audio, and format requests now use the public visionOS player client. Large files no longer fall back to prefix-limited media URLs that returned 403 when a later byte range was requested.
+  - Format lists now include 144p, VP9, and the client's language-specific audio tracks.
+- **Chunked source downloads**
+  - Downloads with a known size use 10 MiB byte-range chunks. This prevents googlevideo from throttling a long open-ended transfer, keeps rate limits continuous across chunks, and lets retries resume from the bytes already written.
+  - Servers that ignore Range and return the whole file are still supported. Content-Range validation and HTTP 416 handling are preserved.
+
+### Added
+
+- **Command-line downloads**
+  - `mediapumpd download` with `-F/--list-formats`, `-f/--format`, audio-only, quality, container, audio format and bitrate, profile, output template, download root, flat output, playlist limit, retry count, cookies, quiet, and library opt-out flags.
+  - `mediapumpd URL` shorthand with flags after the URL; use `mediapumpd download` when flags come before it.
+  - The command uses the native engine and the app's settings, profiles, cookies, FFmpeg paths, retry policy, and bandwidth windows. Completed files inside the configured download folder are added to the library. It does not require the daemon.
+  - Analysis and transfer retries share the app policy. Range-resume failures are classified as retryable network errors.
+  - A per-job lock makes simultaneous commands for the same URL and output folder fail cleanly instead of sharing partial files.
+  - Library ingestion failures return a nonzero status after the file is downloaded. Terminal output is escaped for remote metadata, and CLI channel entries are no longer recorded as playlist entries.
+- **Installed command**
+  - `make install` installs `mediapumpd` to `$(BINDIR)` (default `~/.local/bin`), warns when the destination is not on `PATH`, and is exercised by the media gate so `mediapumpd install-service` works from any shell.
+  - Documentation uses the real systemd unit name, `mediapump.service`, and tells users with checkout-based v0.2.0 units to reinstall the service.
+- **Regression coverage**
+  - Tests for the YouTube player client and per-client media headers, bounded range downloads, resume, range mismatches and 416 recovery, range-unavailable classification, CLI argument parsing, lock contention, analysis retries, terminal sanitization, and a fixture end-to-end CLI download, concurrency lock, library ingestion, and installed-command PATH check.
+
 ## [0.2.0] - 2026-12-15
 
 This release replaces the external downloader with a native, in-process engine, adds TikTok and Instagram support, and makes first-run startup and local networking more resilient.
@@ -131,6 +159,7 @@ The first complete local-first release: a persistent Go daemon, an installable P
 - The PWA does not implement push notifications. Browser notifications require the app to be open; desktop notifications are best effort from the daemon.
 - Browser media support depends on the browser's codec/container support; unsupported files fall back to opening in the system player or converting.
 
-[Unreleased]: https://github.com/benaiah-muga/mediapump/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/benaiah-muga/mediapump/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/benaiah-muga/mediapump/releases/tag/v0.2.1
 [0.2.0]: https://github.com/benaiah-muga/mediapump/releases/tag/v0.2.0
 [0.1.0]: https://github.com/benaiah-muga/mediapump/releases/tag/v0.1.0

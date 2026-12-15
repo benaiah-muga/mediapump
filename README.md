@@ -30,6 +30,7 @@ Mediapump is not a browser tab that holds your queue hostage. It is a durable lo
 - [See it](#see-it)
 - [How it works](#how-it-works)
 - [Quick start](#quick-start)
+- [Command-line downloads](#command-line-downloads)
 - [Use the installed app](#use-the-installed-app)
 - [Keep the daemon running](#keep-the-daemon-running)
 - [Configuration and data](#configuration-and-data)
@@ -60,6 +61,7 @@ The URL composer accepts YouTube videos, Shorts, playlists, and channels; TikTok
 - FFmpeg and FFprobe remain the only external media executables. They handle merging, remuxing, audio extraction, subtitle/cover embedding, metadata, and conversion.
 - No external downloader binary, Python runtime, or update endpoint is required. Diagnostic failures distinguish platform verification, cookies, rate limits, unavailable formats, and FFmpeg problems.
 - Instagram and TikTok thumbnails are fetched through an allowlist in the daemon image proxy, so the PWA still makes no third-party requests.
+- The same engine is available from `mediapumpd download`, including format inspection, for scripted use.
 - The native engine uses the MIT-licensed `github.com/kkdai/youtube/v2` Go library for YouTube metadata and the MIT-licensed `github.com/steipete/sweetcookie` library for legitimate local browser-cookie reads. Mediapump owns URL routing, format selection, downloading, filenames, and post-processing.
 
 ### A queue built for interruptions
@@ -156,7 +158,7 @@ flowchart LR
     API -->|SSE events| User
 ```
 
-The browser and API share one origin. The service worker serves the app shell when the daemon is unreachable, so the window can explain how to restart the daemon instead of showing a browser error. Actual downloads, file access, and scheduling always require the daemon.
+The browser and API share one origin. The service worker serves the app shell when the daemon is unreachable, so the window can explain how to restart the daemon instead of showing a browser error. Browser downloads, file access, and scheduling always require the daemon. The command-line downloader runs the same native engine directly and does not need a running daemon.
 
 Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the component map, data flow, queue lifecycle, Smart Quality ordering, security boundaries, and persistence model.
 
@@ -187,9 +189,14 @@ cd ..
 # 2. Build the daemon with the PWA embedded
 go build -o bin/mediapumpd ./cmd/mediapumpd
 
-# 3. Start it, and open the app in your browser
-./bin/mediapumpd serve --open
+# 3. Install the command for your user (defaults to ~/.local/bin)
+make install
+
+# 4. Start it, and open the app in your browser
+mediapumpd serve --open
 ```
+
+`make install` places `mediapumpd` in `~/.local/bin` by default. Use `make install BINDIR=/usr/local/bin` or another directory on your `PATH` if you prefer. The target warns when the destination is not currently on `PATH`; add it to your shell profile and open a new shell. The checkout-local binary remains available as `./bin/mediapumpd`. The command is intentionally installed separately so `install-service` points at a stable path instead of a repository checkout.
 
 The daemon creates its private data directory and a download folder on first run, seeds built-in profiles, and serves the app at **http://127.0.0.1:8787** or at the port saved by the previous run. With no explicit address, it falls back to the next free loopback port when that port is occupied and records the effective port in the data directory.
 
@@ -198,6 +205,7 @@ The Makefile wraps the common steps:
 ```bash
 make install-web  # first time: install PWA dependencies
 make build        # build PWA, then build daemon
+make install      # build and install mediapumpd to ~/.local/bin
 make run          # build and run, opening the app
 make test         # go test ./... and web unit tests
 make gates        # run every release gate in scripts/gates
@@ -218,16 +226,42 @@ The daemon's API token lives in the private data directory and can be printed wi
 ### Useful commands
 
 ```bash
-./bin/mediapumpd serve --open                      # run the daemon and open the app
-./bin/mediapumpd serve --no-open                   # run the daemon for tests or services
-./bin/mediapumpd doctor                            # inspect folders, tools, and port
-./bin/mediapumpd version                           # build identity and API version
-./bin/mediapumpd token                             # print the API bearer token
-./bin/mediapumpd install-service                   # autostart at login
-./bin/mediapumpd uninstall-service                 # remove autostart
+mediapumpd serve --open                            # run the daemon and open the app
+mediapumpd serve --no-open                         # run the daemon for tests or services
+mediapumpd download URL                            # download with the native engine
+mediapumpd doctor                                  # inspect folders, tools, and port
+mediapumpd version                                 # build identity and API version
+mediapumpd token                                   # print the API bearer token
+mediapumpd install-service                         # autostart at login
+mediapumpd uninstall-service                       # remove autostart
 ```
 
-The full prerequisite, platform, service, development, and troubleshooting guide is in [docs/SETUP.md](docs/SETUP.md).
+The full prerequisite, platform, service, command-line, development, and troubleshooting guide is in [docs/SETUP.md](docs/SETUP.md).
+
+## Command-line downloads
+
+After `make install`, the same native engine can download without the browser:
+
+```bash
+mediapumpd download https://www.youtube.com/watch?v=aq-dKT1Qijk
+mediapumpd download -F https://youtu.be/aq-dKT1Qijk
+mediapumpd download --profile audio-only --audio-format mp3 URL
+mediapumpd download -P ~/Downloads --flat URL
+```
+
+`mediapumpd URL` is shorthand for `mediapumpd download URL`. Flags can follow the URL, for example `mediapumpd URL -F`. To place flags before the URL, use the download command, for example `mediapumpd download -F URL`. The command uses the same profiles, cookie settings, FFmpeg paths, retry policy, and default download folder as the app, but it does not require the daemon to be running. Completed files inside the configured download folder are added to the Media Library unless `--no-library` is used.
+
+- `-F` or `--list-formats` shows every source ID, resolution, codec, language, protocol, and size.
+- `-f` or `--format ID` selects an exact source format. Audio-only IDs switch to audio mode automatically.
+- `--quality`, `--container`, `--audio-only`, `--audio-format`, and `--audio-bitrate` override the selected profile.
+- `--cookies FILE` and `--cookies-from-browser BROWSER[:PROFILE]` apply credentials for one command. Normal Settings -> Access cookies still apply when these flags are omitted.
+- Playlist and channel URLs expand automatically. `--limit N` caps the number of entries.
+- `-P` or `--download-dir` changes the output root for this run. `--flat` writes directly to that root; otherwise the configured organization and profile folders are used. Files outside the configured download folder are not added to the Media Library.
+- The CLI retries retryable analysis, media transfer, and range errors with the app's retry count and backoff. Ctrl+C keeps partial data and cancels the active request; rerun the same command to resume. Terminal failures clean up hidden partial files.
+- Only one command can download the same URL into the same output folder at once. A competing command exits with a clear message instead of sharing partial files.
+- If library ingestion fails, the command exits nonzero after the file has been downloaded. Use `--no-library` to skip ingestion intentionally.
+- `-o` or `--output-template` sets the filename template. It must end in `.%(ext)s`.
+- `--quiet` suppresses progress and informational output. `--no-library` leaves the finished file out of the library.
 
 ## Use the installed app
 
@@ -248,14 +282,14 @@ More detail: [docs/SETUP.md](docs/SETUP.md#5-install-the-app).
 The daemon is designed to outlive the browser window. Register it as a login service so playlists, channel checks, schedules, and queued jobs continue after a restart.
 
 ```bash
-./bin/mediapumpd install-service
+mediapumpd install-service
 ```
 
-- **Linux:** systemd user unit. It starts with your user session. You can inspect it with `systemctl --user status mediapumpd`.
+- **Linux:** systemd user unit. It starts with your user session. You can inspect it with `systemctl --user status mediapump`.
 - **macOS:** LaunchAgent in your user's `LaunchAgents` directory.
 - **Windows:** a per-user sign-in task created through Task Scheduler.
 
-The installer selects a free loopback port, records it, and registers the daemon with `--no-open`, so login does not launch a browser tab. When installed without an explicit address, the service reads the saved port and moves to the next free loopback port if another application takes it. An explicit service address receives `--auto-port` only when you requested it. It records the binary path and data directory and writes the selected port to the data directory. If you move the binary or data directory, or upgrade from v0.1, run `uninstall-service` and then `install-service` again. `mediapumpd doctor` reports what the daemon can see, including tool paths, data-directory permissions, and whether the selected port is available.
+The installer selects a free loopback port, records it, and registers the daemon with `--no-open`, so login does not launch a browser tab. When installed without an explicit address, the service reads the saved port and moves to the next free loopback port if another application takes it. An explicit service address receives `--auto-port` only when you requested it. It records the binary path and data directory and writes the selected port to the data directory. If you move the binary or data directory, or if the existing unit points at a checkout (including v0.1 and v0.2.0 units), run `uninstall-service` and then `install-service` again. `mediapumpd doctor` reports what the daemon can see, including tool paths, data-directory permissions, and whether the selected port is available.
 
 ## Configuration and data
 
@@ -287,7 +321,7 @@ The project uses seven explicit release gates. Their definitions and current evi
 ```bash
 node scripts/gates/go-quality.mjs         # go vet, tests, build
 node scripts/gates/web-quality.mjs        # typecheck, unit tests, lint, production build
-node scripts/gates/media-pipeline.mjs     # native download and FFmpeg conversion on local fixtures
+node scripts/gates/media-pipeline.mjs     # native download, CLI, and FFmpeg conversion on local fixtures
 node scripts/gates/browser-e2e.mjs        # production PWA, browser flow, install invitation, API guards, axe scan
 node scripts/gates/port-resilience.mjs    # fallback ports, saved port, first-run opener, strict explicit address
 node scripts/gates/platform-extractors.mjs # fixture extractor and selection tests for YouTube, TikTok, Instagram, and generic media
@@ -301,9 +335,10 @@ The required gates use local fixtures and do not require live platform network a
 3. Run the daemon with `--allow-generic-urls` for the media pipeline flow.
 4. Queue, download, ingest, and convert through the same API the UI uses.
 5. Verify output files with ffprobe.
-6. For the browser gate, launch Chrome through Playwright, verify installability metadata and the service worker, complete a download from the composer to the library, confirm the install invitation, and run axe over the main view.
+6. Download the fixture through the command-line downloader, confirm library ingestion, verify concurrent same-command locking, and install the command to a temporary PATH.
+7. For the browser gate, launch Chrome through Playwright, verify installability metadata and the service worker, complete a download from the composer to the library, confirm the install invitation, and run axe over the main view.
 
-Go tests cover URL recognition and normalization, format selection and Smart Quality, portrait resolution caps, safe path organization, access-failure classification, cookie validation, settings/profile validation, CSRF/auth/host/origin guards, cookie upload/sanitization, config import, safe file operations, queue API behavior, and image-proxy host rules. Frontend tests cover byte/time formatting, link extraction, and the client Smart Quality mirror.
+Go tests cover URL recognition and normalization, format selection and Smart Quality, portrait resolution caps, bounded range downloads, resume, range mismatches and 416 recovery, YouTube client and media-header selection, CLI argument parsing, templates, locking, analysis retries, and terminal sanitization, safe path organization, access-failure classification, cookie validation, settings/profile validation, CSRF/auth/host/origin guards, cookie upload/sanitization, config import, safe file operations, queue API behavior, and image-proxy host rules. Frontend tests cover byte/time formatting, link extraction, and the client Smart Quality mirror.
 
 CI configuration is in [.github/workflows/ci.yml](.github/workflows/ci.yml). It runs the gates on Linux with Chrome, Node.js, Go, and FFmpeg. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the local development loop and how to add tests.
 

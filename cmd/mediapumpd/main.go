@@ -56,6 +56,8 @@ func run(args []string) int {
 	switch args[0] {
 	case "serve":
 		return serve(args[1:])
+	case "download", "dl":
+		return download(args[1:])
 	case "version", "--version", "-v":
 		return printVersion()
 	case "token":
@@ -73,6 +75,9 @@ func run(args []string) int {
 		if strings.HasPrefix(args[0], "-") {
 			return serve(args)
 		}
+		if isLikelyCLIURL(args[0]) {
+			return download(args)
+		}
 		fmt.Fprintf(os.Stderr, "Unknown command %q.\n\n", args[0])
 		usage()
 		return 2
@@ -84,6 +89,8 @@ func usage() {
 
 Usage:
   mediapumpd [serve] [flags]        Run the local daemon and serve the PWA (default)
+  mediapumpd download [flags] URL   Download media directly (see download --help)
+  mediapumpd URL [URL ...]          Shortcut for download
   mediapumpd version                Print version information
   mediapumpd token [--data-dir D]   Print the API bearer token (keep it private)
   mediapumpd doctor                 Check the data folder, FFmpeg, FFprobe, and port

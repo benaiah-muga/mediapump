@@ -98,7 +98,7 @@ Common codes: `unauthorized`, `csrf_failed`, `invalid_host`, `invalid_origin`, `
   "uptimeSeconds": 42,
   "version": {
     "name": "Mediapump",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "commit": "dev",
     "buildDate": "unknown",
     "apiVersion": 1,
@@ -408,7 +408,7 @@ Export shape:
 {
   "format": "mediapump.config/v1",
   "exportedAt": "2026-12-15T12:00:00Z",
-  "appVersion": "0.2.0",
+  "appVersion": "0.2.1",
   "settings": { "...": "sanitized Settings" },
   "profiles": [ "... built-in and custom DownloadProfile records ..." ]
 }

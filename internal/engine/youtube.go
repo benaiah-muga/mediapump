@@ -21,6 +21,23 @@ import (
 
 var ytInitialDataRE = regexp.MustCompile(`ytInitialData[^\n]{0,40}=\s*\{`)
 
+// YouTube's Android and web players now give this client type prefix-limited
+// googlevideo URLs unless the caller also has a PoToken. The visionOS player is
+// the public JS-less client that returns full-range media URLs without one. It
+// is not one of the kkdai library's built-in clients, so set it through the
+// exported ClientInfo hook.
+var youtubeClient = yt.ClientInfo{
+	Name:        "VISIONOS",
+	Version:     "1.02",
+	Key:         "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8",
+	UserAgent:   "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+	DeviceModel: "RealityDevice17,1",
+}
+
+func init() {
+	yt.DefaultClient = youtubeClient
+}
+
 var youtubeVideoLookup = func(ctx context.Context, client *yt.Client, rawURL string) (*yt.Video, error) {
 	return client.GetVideoContext(ctx, rawURL)
 }
@@ -111,6 +128,29 @@ func youtubeVideoInfo(video *yt.Video, info urlinfo.Info) *model.MediaInfo {
 	return out
 }
 
+func youtubeFormatHeaders(rawURL string) map[string]string {
+	headers := map[string]string{"Referer": "https://www.youtube.com/"}
+	agent := youtubeClient.UserAgent
+	if parsed, err := url.Parse(rawURL); err == nil {
+		switch strings.ToUpper(parsed.Query().Get("c")) {
+		case "WEB":
+			agent = yt.WebClient.UserAgent
+		case "WEB_EMBEDDED_PLAYER":
+			agent = yt.EmbeddedClient.UserAgent
+		case "IOS":
+			agent = yt.IOSClient.UserAgent
+		case "ANDROID":
+			agent = yt.AndroidClient.UserAgent
+		case "ANDROID_VR":
+			agent = yt.AndroidVRClient.UserAgent
+		}
+	}
+	if agent != "" {
+		headers["User-Agent"] = agent
+	}
+	return headers
+}
+
 func youtubeFormats(video *yt.Video) []model.Format {
 	out := make([]model.Format, 0, len(video.Formats))
 	seen := map[string]int{}
@@ -174,7 +214,7 @@ func youtubeFormats(video *yt.Video) []model.Format {
 			HasVideo:       hasVideo,
 			HasAudio:       hasAudio,
 			DirectURL:      f.URL,
-			RequestHeaders: map[string]string{"Referer": "https://www.youtube.com/"},
+			RequestHeaders: youtubeFormatHeaders(f.URL),
 		}
 		if hasVideo {
 			format.VideoBitrate = bitrate

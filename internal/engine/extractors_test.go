@@ -50,6 +50,35 @@ func TestYouTubeFormatMapping(t *testing.T) {
 	}
 }
 
+func TestYouTubeUsesFullRangeClient(t *testing.T) {
+	if yt.DefaultClient.Name != "VISIONOS" || yt.DefaultClient.Version != "1.02" {
+		t.Fatalf("YouTube client = %+v, want the visionOS client", yt.DefaultClient)
+	}
+	if yt.DefaultClient.Key == "" || yt.DefaultClient.UserAgent == "" || yt.DefaultClient.DeviceModel == "" {
+		t.Fatalf("YouTube client is missing required player fields: %+v", yt.DefaultClient)
+	}
+	video := &yt.Video{Formats: yt.FormatList{
+		{ItagNo: 135, URL: "https://media.example/video", MimeType: `video/mp4; codecs="avc1.4D401F"`, Width: 854, Height: 480, Bitrate: 650000},
+	}}
+	formats := youtubeFormats(video)
+	if len(formats) != 1 {
+		t.Fatalf("mapped formats = %+v", formats)
+	}
+	if got := formats[0].RequestHeaders["User-Agent"]; got != youtubeClient.UserAgent {
+		t.Errorf("media request User-Agent = %q, want %q", got, youtubeClient.UserAgent)
+	}
+	if got := formats[0].RequestHeaders["Referer"]; got != "https://www.youtube.com/" {
+		t.Errorf("media request Referer = %q", got)
+	}
+	embedded := youtubeFormats(&yt.Video{Formats: yt.FormatList{{
+		ItagNo: 18, URL: "https://media.example/video?c=WEB_EMBEDDED_PLAYER",
+		MimeType: `video/mp4; codecs="avc1.42001E, mp4a.40.2"`,
+	}}})
+	if got := embedded[0].RequestHeaders["User-Agent"]; got != yt.EmbeddedClient.UserAgent {
+		t.Errorf("embedded media User-Agent = %q, want %q", got, yt.EmbeddedClient.UserAgent)
+	}
+}
+
 func TestYouTubeRejectsUnsafeMimeSubtype(t *testing.T) {
 	video := &yt.Video{ID: "abc", Formats: yt.FormatList{
 		{ItagNo: 1, URL: "https://media.example/evil", MimeType: "video/../../evil"},

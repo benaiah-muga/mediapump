@@ -2,10 +2,12 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -64,25 +66,24 @@ func TestFailedDownloadKeepsPartialAndResumes(t *testing.T) {
 			w.Header().Set("Content-Length", "1000")
 			w.WriteHeader(http.StatusOK)
 		case http.MethodGet:
-			if value := r.Header.Get("Range"); value != "" {
-				if value != "bytes=100-" {
-					http.Error(w, "unexpected range", http.StatusBadRequest)
-					return
+			switch value := r.Header.Get("Range"); value {
+			case "bytes=0-999":
+				w.Header().Set("Content-Type", "video/mp4")
+				w.Header().Set("Content-Length", "1000")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(strings.Repeat("x", 100)))
+				if flusher, ok := w.(http.Flusher); ok {
+					flusher.Flush()
 				}
+			case "bytes=100-999":
 				rangeSeen.Store(true)
 				w.Header().Set("Content-Type", "video/mp4")
 				w.Header().Set("Content-Range", "bytes 100-999/1000")
 				w.Header().Set("Content-Length", "900")
 				w.WriteHeader(http.StatusPartialContent)
 				_, _ = w.Write([]byte(strings.Repeat("y", 900)))
-				return
-			}
-			w.Header().Set("Content-Type", "video/mp4")
-			w.Header().Set("Content-Length", "1000")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(strings.Repeat("x", 100)))
-			if flusher, ok := w.(http.Flusher); ok {
-				flusher.Flush()
+			default:
+				http.Error(w, "unexpected range", http.StatusBadRequest)
 			}
 		default:
 			http.Error(w, "unexpected method", http.StatusMethodNotAllowed)
@@ -137,6 +138,208 @@ func TestFailedDownloadKeepsPartialAndResumes(t *testing.T) {
 	}
 	if len(entries) != 1 || strings.HasPrefix(entries[0].Name(), ".") || !strings.HasSuffix(entries[0].Name(), ".mp4") {
 		t.Errorf("successful resume output = %v, want one visible MP4", entries)
+	}
+}
+
+func TestDownloadStreamUsesBoundedRanges(t *testing.T) {
+	previous := downloadChunkSize
+	downloadChunkSize = 4
+	t.Cleanup(func() { downloadChunkSize = previous })
+	data := []byte("0123456789")
+	var mu sync.Mutex
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		value := r.Header.Get("Range")
+		if value == "" || strings.HasSuffix(value, "-") {
+			http.Error(w, "open-ended range rejected", http.StatusForbidden)
+			return
+		}
+		var start, end int
+		if _, err := fmt.Sscanf(value, "bytes=%d-%d", &start, &end); err != nil || start < 0 || end >= len(data) || start > end {
+			http.Error(w, "bad range", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		mu.Lock()
+		requests = append(requests, value)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(data)))
+		w.Header().Set("Content-Length", strconv.Itoa(end-start+1))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(data[start : end+1])
+	}))
+	defer server.Close()
+	stream := &downloadSource{
+		Format: &model.Format{DirectURL: server.URL, Filesize: int64(len(data)), HasVideo: true, HasAudio: true},
+		Path:   filepath.Join(t.TempDir(), "chunked.mp4"),
+	}
+	tracker := newProgressTracker(nil)
+	if err := downloadStream(context.Background(), newHTTPClient(nil), stream, tracker, 0); err != nil {
+		t.Fatalf("downloadStream: %v", err)
+	}
+	got, err := os.ReadFile(stream.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(data) {
+		t.Errorf("downloaded %q, want %q", got, data)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"bytes=0-3", "bytes=4-7", "bytes=8-9"}
+	if len(requests) != len(want) {
+		t.Fatalf("ranges = %v, want %v", requests, want)
+	}
+	for i := range want {
+		if requests[i] != want[i] {
+			t.Errorf("range %d = %q, want %q", i, requests[i], want[i])
+		}
+	}
+	if tracker.downloaded != int64(len(data)) {
+		t.Errorf("tracker downloaded = %d, want %d", tracker.downloaded, len(data))
+	}
+}
+
+func TestDownloadStreamRecoversFromWrongContentRangeStart(t *testing.T) {
+	previous := downloadChunkSize
+	downloadChunkSize = 4
+	t.Cleanup(func() { downloadChunkSize = previous })
+	data := []byte("0123456789")
+	var mu sync.Mutex
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var start, end int
+		if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-%d", &start, &end); err != nil {
+			http.Error(w, "bad range", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		mu.Lock()
+		attempts++
+		attempt := attempts
+		mu.Unlock()
+		w.Header().Set("Content-Type", "video/mp4")
+		if attempt == 1 {
+			// The first response claims to start where it was not requested.
+			w.Header().Set("Content-Range", "bytes 2-5/10")
+			w.Header().Set("Content-Length", "4")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write(data[2:6])
+			return
+		}
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(data)))
+		w.Header().Set("Content-Length", strconv.Itoa(end-start+1))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(data[start : end+1])
+	}))
+	defer server.Close()
+	stream := &downloadSource{
+		Format: &model.Format{DirectURL: server.URL, Filesize: int64(len(data)), HasVideo: true, HasAudio: true},
+		Path:   filepath.Join(t.TempDir(), "mismatch.mp4"),
+	}
+	if err := downloadStream(context.Background(), newHTTPClient(nil), stream, newProgressTracker(nil), 0); err != nil {
+		t.Fatalf("downloadStream: %v", err)
+	}
+	got, err := os.ReadFile(stream.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(data) {
+		t.Errorf("downloaded %q, want %q", got, data)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if attempts != 4 {
+		t.Errorf("attempts = %d, want 4", attempts)
+	}
+}
+
+func TestDownloadStreamRecoversFromUnexpected416(t *testing.T) {
+	previous := downloadChunkSize
+	downloadChunkSize = 4
+	t.Cleanup(func() { downloadChunkSize = previous })
+	data := []byte("0123456789")
+	var mu sync.Mutex
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		value := r.Header.Get("Range")
+		mu.Lock()
+		requests = append(requests, value)
+		requestIndex := len(requests)
+		mu.Unlock()
+		if value == "bytes=4-7" && requestIndex == 1 {
+			w.Header().Set("Content-Range", "bytes */10")
+			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		var start, end int
+		if _, err := fmt.Sscanf(value, "bytes=%d-%d", &start, &end); err != nil {
+			http.Error(w, "bad range", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		w.Header().Set("Content-Type", "video/mp4")
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(data)))
+		w.Header().Set("Content-Length", strconv.Itoa(end-start+1))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(data[start : end+1])
+	}))
+	defer server.Close()
+	stream := &downloadSource{
+		Format: &model.Format{DirectURL: server.URL, Filesize: int64(len(data)), HasVideo: true, HasAudio: true},
+		Path:   filepath.Join(t.TempDir(), "restart.mp4"),
+	}
+	if err := os.WriteFile(stream.Path+".part", data[:4], 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := downloadStream(context.Background(), newHTTPClient(nil), stream, newProgressTracker(nil), 0); err != nil {
+		t.Fatalf("downloadStream: %v", err)
+	}
+	got, err := os.ReadFile(stream.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(data) {
+		t.Errorf("downloaded %q, want %q", got, data)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"bytes=4-7", "bytes=0-3", "bytes=4-7", "bytes=8-9"}
+	if strings.Join(requests, ",") != strings.Join(want, ",") {
+		t.Errorf("requests = %v, want %v", requests, want)
+	}
+}
+
+func TestDownloadStreamRejectsFullResponseAfterRanges(t *testing.T) {
+	previous := downloadChunkSize
+	downloadChunkSize = 4
+	t.Cleanup(func() { downloadChunkSize = previous })
+	data := []byte("0123456789")
+	var mu sync.Mutex
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requests++
+		attempt := requests
+		mu.Unlock()
+		w.Header().Set("Content-Type", "video/mp4")
+		if attempt == 1 {
+			w.Header().Set("Content-Range", "bytes 0-3/10")
+			w.Header().Set("Content-Length", "4")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write(data[:4])
+			return
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
+	}))
+	defer server.Close()
+	stream := &downloadSource{
+		Format: &model.Format{DirectURL: server.URL, Filesize: int64(len(data)), HasVideo: true, HasAudio: true},
+		Path:   filepath.Join(t.TempDir(), "stopped.mp4"),
+	}
+	err := downloadStream(context.Background(), newHTTPClient(nil), stream, newProgressTracker(nil), 0)
+	if err == nil || !strings.Contains(err.Error(), "server stopped honoring byte ranges") {
+		t.Fatalf("downloadStream error = %v, want range-honoring error", err)
 	}
 }
 

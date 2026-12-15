@@ -67,7 +67,10 @@ pnpm build
 cd ..
 
 go build -o bin/mediapumpd ./cmd/mediapumpd
+make install
 ```
+
+`make install` copies the binary to `~/.local/bin/mediapumpd` and warns when that directory is not currently on `PATH`. Set `BINDIR` to another directory on your `PATH` if you prefer. The rest of this guide uses `mediapumpd`; substitute `./bin/mediapumpd` if you skip the install step.
 
 Why this order? The Go binary embeds the built PWA from `internal/webui/dist`. Building Go before the web bundle produces a daemon serving whatever was in `dist` at that moment. Always rebuild the PWA before rebuilding the daemon when UI or manifest files change.
 
@@ -80,7 +83,7 @@ make build
 ### Verify the toolchain
 
 ```bash
-./bin/mediapumpd doctor
+mediapumpd doctor
 ```
 
 `doctor` checks the data folder, native engine readiness, FFmpeg and FFprobe availability, and the selected port. It reports problems without starting a long-lived server.
@@ -88,7 +91,7 @@ make build
 ## 3. Run
 
 ```bash
-./bin/mediapumpd serve --open
+mediapumpd serve --open
 ```
 
 Defaults:
@@ -126,6 +129,31 @@ Useful flags:
 | Downloads | `~/Downloads/Mediapump` (or `$XDG_DOWNLOAD_DIR/Mediapump`) | `~/Downloads/Mediapump` | `%USERPROFILE%\Downloads\Mediapump` |
 
 Environment overrides: `MEDIAPUMP_ADDR`, `MEDIAPUMP_DATA_DIR`, `MEDIAPUMP_DOWNLOAD_DIR`, `MEDIAPUMP_FFMPEG_PATH`, `MEDIAPUMP_FFPROBE_PATH`. `XDG_DATA_HOME` and `XDG_DOWNLOAD_DIR` are honored on Linux. Command-line flags take precedence for the daemon.
+
+### Command-line downloads
+
+The installed command can download without opening the browser or starting the daemon:
+
+```bash
+mediapumpd download https://www.youtube.com/watch?v=aq-dKT1Qijk
+mediapumpd download -F https://youtu.be/aq-dKT1Qijk
+mediapumpd download --profile audio-only --audio-format mp3 URL
+mediapumpd download -P ~/Downloads --flat URL
+```
+
+`mediapumpd URL` is shorthand for `mediapumpd download URL`. Flags can follow the URL. To place flags before the URL, use `mediapumpd download`, for example `mediapumpd download -F URL`. Formats, profiles, cookies, retry behavior, FFmpeg paths, and the download folder come from the same settings and profiles as the app.
+
+- `-F` or `--list-formats` lists source IDs, resolution, codecs, language, protocol, and sizes.
+- `-f` or `--format ID` selects an exact format ID. Audio-only IDs automatically switch to audio mode.
+- `--quality`, `--container`, `--audio-only`, `--audio-format`, and `--audio-bitrate` override the selected profile.
+- `--cookies FILE` and `--cookies-from-browser BROWSER[:PROFILE]` apply credentials for one run. Normal access settings remain active when they are omitted.
+- Playlist and channel URLs expand automatically. `--limit N` caps the number of entries.
+- `-P` or `--download-dir` changes the output root for this run. `--flat` skips organization folders. Completed files inside the configured download folder are added to the library unless `--no-library` is passed.
+- The CLI retries retryable analysis, media transfer, and range errors with the app's retry count and backoff. Ctrl+C keeps partial data and cancels the request; rerunning the same command resumes. Terminal failures remove hidden partial files.
+- Only one command can download the same URL into the same output folder at once. A competing command exits with a clear message instead of sharing partial files.
+- If library ingestion fails, the command exits nonzero after the file is downloaded. Use `--no-library` to skip ingestion intentionally.
+- `-o` or `--output-template` changes the filename template. It must end with `.%(ext)s`. `--quiet` suppresses progress.
+- Direct CLI downloads are not queue jobs and do not appear in Download History. They do appear in the library when ingest succeeds.
 
 ## 4. First-run setup
 
@@ -165,26 +193,26 @@ After installation:
 ## 6. Keep the daemon running at login
 
 ```bash
-./bin/mediapumpd install-service
+mediapumpd install-service
 ```
 
 The command selects a free loopback port, records it, and installs an appropriate per-user mechanism. The installed unit passes `--no-open`, so login does not launch a browser tab. When installed without an explicit address, the unit reads the saved port and can move to the next free loopback port if a later conflict occurs. An explicit service address passes `--auto-port` only when you requested it.
 
-- **Linux:** a systemd user unit. Check it with `systemctl --user status mediapumpd` and logs with `journalctl --user -u mediapumpd`.
+- **Linux:** a systemd user unit. Check it with `systemctl --user status mediapump` and logs with `journalctl --user -u mediapump`.
 - **macOS:** a LaunchAgent in the user's `LaunchAgents` directory.
 - **Windows:** a sign-in Task Scheduler task for the current user.
 
 Pass `--addr` or `--data-dir` if you used non-defaults:
 
 ```bash
-./bin/mediapumpd install-service --addr 127.0.0.1:8787 --data-dir "$HOME/.local/share/mediapump"
+mediapumpd install-service --addr 127.0.0.1:8787 --data-dir "$HOME/.local/share/mediapump"
 ```
 
 The installed unit points at the absolute binary path from when you ran the installer. Moving the binary or changing paths requires reinstallation:
 
 ```bash
-./bin/mediapumpd uninstall-service
-./bin/mediapumpd install-service
+mediapumpd uninstall-service
+mediapumpd install-service
 ```
 
 Linux user services start with the user session. For a headless machine that should keep running without an active login, enable lingering for your user according to your distribution's systemd configuration; that is an operating-system setting, not something the app enables automatically.
@@ -201,7 +229,7 @@ Linux user services start with the user session. For a headless machine that sho
 Run the daemon on the default API port:
 
 ```bash
-./bin/mediapumpd serve --allowed-origin http://localhost:5173 --allowed-origin http://127.0.0.1:5173
+mediapumpd serve --allowed-origin http://localhost:5173 --allowed-origin http://127.0.0.1:5173
 ```
 
 In another terminal:
@@ -242,9 +270,10 @@ pnpm build
 cd ..
 
 go build -o bin/mediapumpd ./cmd/mediapumpd
+make install
 ```
 
-If you installed the login service, restart it (or log out/in). If that service was installed by v0.1 or earlier, run `mediapumpd install-service` again after upgrading so it uses the current binary and the v0.2 `--no-open` and automatic-port behavior, then restart it. Your data directory, download folder, library, playlists, and settings stay where they are. Back up the data directory before major upgrades if the library matters to you.
+If you installed the login service, restart it (or log out/in). If that service was installed from v0.1, v0.2.0, or a checkout, run `mediapumpd install-service` again after upgrading so it uses the installed binary and current port behavior, then restart it. Your data directory, download folder, library, playlists, and settings stay where they are. Back up the data directory before major upgrades if the library matters to you.
 
 The settings export/import feature is the supported way to move configuration between machines. Exports never contain cookies or the API token. If you want to keep cookies, export them separately from the browser and upload them on the target machine; never copy `secrets.json` into a shared location.
 
@@ -264,20 +293,20 @@ A SQLite file copied while the daemon is running may be inconsistent. Use the st
 
 ### The app says the daemon isn't answering
 
-- Start the daemon: `./bin/mediapumpd serve` (or use the installed login service).
+- Start the daemon: `mediapumpd serve` (or use the installed login service).
 - Open the app at the origin you used to install it, or try **http://127.0.0.1:8787**. The daemon prints its actual address, and the selected port is saved in the data directory.
 - Check that a proxy/VPN isn't intercepting loopback traffic.
-- Check the daemon logs in the data directory (`logs/`) and run `./bin/mediapumpd doctor`.
+- Check the daemon logs in the data directory (`logs/`) and run `mediapumpd doctor`.
 - Browsers in some configurations block local network requests for the page; allow local network access for this site, then retry.
 
 ### Port already in use
 
-Run `./bin/mediapumpd doctor`. In automatic mode, Mediapump tries the next loopback ports and prints the address it selected; no manual action is needed. An explicit `--addr` or `MEDIAPUMP_ADDR` is strict unless you also pass `--auto-port`.
+Run `mediapumpd doctor`. In automatic mode, Mediapump tries the next loopback ports and prints the address it selected; no manual action is needed. An explicit `--addr` or `MEDIAPUMP_ADDR` is strict unless you also pass `--auto-port`.
 
 To pick a specific loopback port:
 
 ```bash
-./bin/mediapumpd serve --addr 127.0.0.1:8788 --open
+mediapumpd serve --addr 127.0.0.1:8788 --open
 ```
 
 The app and API must use the same origin. If the effective port changes, open the new origin; the installed app is pinned to the origin used at install time, so reinstall from the new origin if needed.
@@ -327,7 +356,7 @@ The Library shows missing records so you can fix them:
 
 ### I can't find the logs
 
-The data directory contains `logs/` (rotating JSON logs). `GET /api/v1/daemon` shows the data directory, database path, and log directory. `./bin/mediapumpd doctor` prints useful environment diagnostics.
+The data directory contains `logs/` (rotating JSON logs). `GET /api/v1/daemon` shows the data directory, database path, and log directory. `mediapumpd doctor` prints useful environment diagnostics.
 
 ### Resetting things
 
@@ -335,7 +364,7 @@ The data directory contains `logs/` (rotating JSON logs). `GET /api/v1/daemon` s
 - Uploaded cookies can be removed in Settings → Access.
 - Clearing download history removes queue records, not files.
 - Deleting a library file from the Library UI asks for confirmation before removing media from disk.
-- Removing the login service: `./bin/mediapumpd uninstall-service`. Remove the data/download directories manually only if you intend to lose everything.
+- Removing the login service: `mediapumpd uninstall-service`. Remove the data/download directories manually only if you intend to lose everything.
 
 ## Next steps
 

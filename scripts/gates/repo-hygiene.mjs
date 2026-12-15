@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { pngSize, repoRoot } from "./lib.mjs";
 
+const releaseVersion = "0.2.1";
+
 function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
@@ -110,7 +112,7 @@ try {
   assertContains("SECURITY.md", ["Report a vulnerability", "Supported version", "Security model", "Known limitations"]);
   assertContains("CODE_OF_CONDUCT.md", ["Contributor Covenant", "version 2.1", "Enforcement"]);
   assertContains("LICENSE", ["MIT License", "Permission is hereby granted"]);
-  assertContains("CHANGELOG.md", ["## [0.2.0]", "## [0.1.0]", "Known limitations"]);
+  assertContains("CHANGELOG.md", [`## [${releaseVersion}]`, "## [0.2.0]", "## [0.1.0]", "Known limitations"]);
   assertContains("docs/ARCHITECTURE.md", ["Package map", "Queue", "Smart Quality", "Security boundaries", "PWA"]);
   assertContains("docs/API.md", ["Authentication", "/api/v1", "CSRF", "Server-Sent Events", "/library", "/conversions"]);
   assertContains("docs/SETUP.md", ["Install prerequisites", "Native extraction engine", "install-service", "Install the app", "Troubleshooting"]);
@@ -213,8 +215,9 @@ try {
     assert(packageJson.scripts[script], `web/package.json is missing the "${script}" script`);
   }
   assert(read("web/pnpm-workspace.yaml").includes("allowBuilds:"), "pnpm-workspace must record approved build scripts");
-  assert(JSON.parse(read("web/package.json")).version === "0.2.0", "web/package.json version should be 0.2.0");
-  assert(/Version\s*=\s*"0\.2\.0"/.test(read("internal/version/version.go")), "internal/version/version.go should be 0.2.0");
+  assert(packageJson.version === releaseVersion, `web/package.json version should be ${releaseVersion}`);
+  const versionPattern = releaseVersion.replaceAll(".", "\\.");
+  assert(new RegExp(`Version\\s*=\\s*"${versionPattern}"`).test(read("internal/version/version.go")), `internal/version/version.go should be ${releaseVersion}`);
   assert(read(".gitignore").includes("web/node_modules/") && read(".gitignore").includes(".tmp/") && read(".gitignore").includes("secrets.json"), ".gitignore must exclude local tooling and secrets");
   console.log("repository hygiene gate passed");
 } catch (error) {

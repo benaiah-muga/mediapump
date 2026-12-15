@@ -30,7 +30,8 @@ The module path is `github.com/benaiah-muga/mediapump`. The browser and Go tests
 - Instagram: public embed context parsing for video posts and reels.
 - Generic: direct media inspection and Open Graph video extraction behind `--allow-generic-urls`.
 - Browser cookies: `github.com/steipete/sweetcookie` for local browser profile reads, or a validated Netscape `cookies.txt`.
-- Downloads: resumable HTTP streams with idle, analysis, and sidecar timeouts, filename rendering, sidecars, FFmpeg post-processing, and terminal cleanup of partials.
+- Downloads: resumable HTTP streams with 10 MiB bounded range chunks, idle, analysis, and sidecar timeouts, filename rendering, sidecars, FFmpeg post-processing, and terminal cleanup of partials.
+- Command line: `mediapumpd download` in `cmd/mediapumpd/download.go` reuses the same engine, profiles, cookies, settings, retry policy, and library ingest path as the daemon.
 
 Do not add external downloader processes or extraction wrappers. Required gates use local fixtures and must not require live platform network access.
 
@@ -150,7 +151,7 @@ node scripts/gates/repo-hygiene.mjs
 
 Each script prints its expected success line. See [GATES.md](../GATES.md).
 
-- `media-pipeline.mjs` generates an MP4 fixture with FFmpeg and an HTTP fixture server, builds the daemon and PWA, starts the daemon with `--allow-generic-urls`, authenticates, analyzes and queues the fixture, waits for ingest, converts it with FFmpeg, and verifies the output with ffprobe.
+- `media-pipeline.mjs` generates an MP4 fixture with FFmpeg and an HTTP fixture server, builds the daemon and PWA, starts the daemon with `--allow-generic-urls`, authenticates, analyzes and queues the fixture, waits for ingest, converts it with FFmpeg, verifies the output with ffprobe, then downloads the fixture through the command-line interface, confirms library ingestion, exercises the concurrent same-command lock, and runs `make install` into a temporary PATH entry.
 - `browser-e2e.mjs` starts a fresh daemon/data dir, serves a fixture, launches system Chrome through Playwright, checks API protections, verifies installability metadata and the service worker, confirms the install invitation, completes a composer-to-library flow through the real UI, and runs axe on the main view. It also expects no console/page errors.
 - `port-resilience.mjs` occupies a saved port, verifies automatic fallback, saved-port update, first-run browser launch, and strict failure for an explicit busy address.
 - `platform-extractors.mjs` runs fixture-based Go tests for YouTube merge and audio selection, TikTok desktop and mobile page payloads, Instagram embed payloads, and generic media extraction.

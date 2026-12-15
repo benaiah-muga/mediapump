@@ -1,8 +1,9 @@
 # Mediapump developer shortcuts. Run `make help` for a summary.
 SHELL := /bin/sh
 BINARY := bin/mediapumpd
+BINDIR ?= $(HOME)/.local/bin
 
-.PHONY: help install-web web web-lint web-typecheck web-test build run test go-test go-vet fmt gates clean doctor
+.PHONY: help install install-web web web-lint web-typecheck web-test build run test go-test go-vet fmt gates clean doctor
 
 help:
 	@printf '%s\n' \
@@ -10,6 +11,7 @@ help:
 		'  make install-web    Install PWA dependencies' \
 		'  make web            Build the PWA into internal/webui/dist' \
 		'  make build          Build the PWA and the daemon binary' \
+		'  make install        Build and install mediapumpd to $(BINDIR) (default ~/.local/bin)' \
 		'  make run            Build and run Mediapump on an available loopback port, then open the app' \
 		'  make test           Run Go and web unit tests' \
 		'  make gates          Run every release gate (media tools + Chrome needed)' \
@@ -40,6 +42,12 @@ go-test:
 
 build: web
 	go build -o $(BINARY) ./cmd/mediapumpd
+
+install: build
+	mkdir -p "$(BINDIR)"
+	install -m 0755 "$(BINARY)" "$(BINDIR)/mediapumpd"
+	@printf 'Installed %s\n' "$(BINDIR)/mediapumpd"
+	@case ":$$PATH:" in *":$(abspath $(BINDIR)):"*) ;; *) printf 'Warning: %s is not on PATH. Add it to your shell profile and open a new shell before running mediapumpd.\n' "$(abspath $(BINDIR))";; esac
 
 run: build
 	./$(BINARY) serve --open
