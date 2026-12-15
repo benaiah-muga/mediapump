@@ -73,7 +73,7 @@ try {
   const chrome = chromeCandidates();
   let chromeVersion = "unknown";
   try {
-    chromeVersion = execFileSync(chrome, ["--version"], { encoding: "utf8" }).trim();
+    chromeVersion = execFileSync(chrome, ["--version"], { encoding: "utf8", timeout: 5000, killSignal: "SIGKILL" }).trim();
   } catch {
     // The launch below reports the useful error if the browser cannot run.
   }
@@ -207,8 +207,9 @@ try {
   const settleAnimations = async () => {
     // Entry animations lower effective opacity. Audit the settled interface so
     // a 200ms fade is never mistaken for a permanent color-contrast failure.
-    await page
-      .waitForFunction(
+    let settled = true;
+    try {
+      await page.waitForFunction(
         () =>
           document.getAnimations().every((animation) => {
             if (animation.playState !== "running") return true;
@@ -217,8 +218,13 @@ try {
           }),
         undefined,
         { timeout: 5000 },
-      )
-      .catch(() => {});
+      );
+    } catch {
+      settled = false;
+    }
+    if (!settled) {
+      console.log("accessibility audit: finite animations did not settle within 5s");
+    }
   };
   const audit = async (label) => {
     await settleAnimations();
