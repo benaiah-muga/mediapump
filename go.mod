@@ -3,7 +3,7 @@ module github.com/benaiah-muga/mediapump
 go 1.26.0
 
 require (
-	github.com/go-chi/chi/v5 v5.1.0
+	github.com/go-chi/chi/v5 v5.5.0
 	github.com/gofrs/flock v0.13.2
 	github.com/google/uuid v1.6.0
 	github.com/kkdai/youtube/v2 v2.10.8
