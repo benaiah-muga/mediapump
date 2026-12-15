@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Mediapump">
+  <rect width="512" height="512" fill="#0B0E11"/>
+  <rect x="22" y="22" width="468" height="468" rx="106" fill="#10141A" stroke="#202730" stroke-width="3"/>
+  <circle cx="256" cy="274" r="176" fill="none" stroke="#1B2129" stroke-width="2"/>
+  <g fill="none" stroke="#D6A756" stroke-linecap="round">
+    <path d="M256 88v34" stroke-width="10"/>
+    <path d="M180 104l16 30" stroke-width="8" opacity="0.9"/>
+    <path d="M332 104l-16 30" stroke-width="8" opacity="0.9"/>
+    <path d="M115 158l28 19" stroke-width="7" opacity="0.65"/>
+    <path d="M397 158l-28 19" stroke-width="7" opacity="0.65"/>
+    <path d="M77 232l33 4" stroke-width="6" opacity="0.4"/>
+    <path d="M435 232l-33 4" stroke-width="6" opacity="0.4"/>
+  </g>
+  <path d="M256 168v158" fill="none" stroke="#F2EEE5" stroke-width="34" stroke-linecap="round"/>
+  <path d="M182 264l74 72 74-72" fill="none" stroke="#F2EEE5" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="256" cy="398" r="8" fill="#D6A756"/>
+</svg>

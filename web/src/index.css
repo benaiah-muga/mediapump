@@ -1,0 +1,207 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --background: 42 28% 94%;
+    --foreground: 40 13% 9%;
+    --card: 40 30% 97%;
+    --card-foreground: 40 13% 9%;
+    --popover: 40 34% 98%;
+    --popover-foreground: 40 13% 9%;
+    --primary: 40 13% 10%;
+    --primary-foreground: 42 30% 96%;
+    --secondary: 40 17% 89%;
+    --secondary-foreground: 40 13% 11%;
+    --muted: 40 18% 90%;
+    --muted-foreground: 36 8% 37%;
+    --accent: 40 20% 87%;
+    --accent-foreground: 40 13% 9%;
+    --destructive: 4 64% 44%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 40 16% 82%;
+    --input: 40 16% 78%;
+    --ring: 38 68% 34%;
+    --brand: 38 68% 33%;
+    --brand-foreground: 38 60% 96%;
+    --success: 154 44% 32%;
+    --success-foreground: 150 40% 96%;
+    --warning: 35 80% 36%;
+    --warning-foreground: 40 50% 96%;
+    --radius: 0.65rem;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --background: 216 20% 5%;
+    --foreground: 40 33% 92%;
+    --card: 216 18% 8%;
+    --card-foreground: 40 33% 92%;
+    --popover: 216 18% 9%;
+    --popover-foreground: 40 33% 92%;
+    --primary: 40 31% 87%;
+    --primary-foreground: 216 20% 6%;
+    --secondary: 216 14% 13%;
+    --secondary-foreground: 40 30% 90%;
+    --muted: 216 14% 12%;
+    --muted-foreground: 216 9% 63%;
+    --accent: 216 14% 15%;
+    --accent-foreground: 40 30% 92%;
+    --destructive: 4 72% 63%;
+    --destructive-foreground: 4 60% 8%;
+    --border: 216 13% 17%;
+    --input: 216 13% 21%;
+    --ring: 39 63% 58%;
+    --brand: 39 63% 58%;
+    --brand-foreground: 36 50% 8%;
+    --success: 154 46% 55%;
+    --success-foreground: 152 40% 8%;
+    --warning: 39 63% 58%;
+    --warning-foreground: 36 50% 8%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    @apply bg-background;
+    scrollbar-color: hsl(var(--muted-foreground) / 0.35) transparent;
+  }
+
+  body {
+    @apply min-h-screen bg-background font-sans text-foreground antialiased;
+    font-optical-sizing: auto;
+    text-rendering: optimizeLegibility;
+    overflow-wrap: anywhere;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-display;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background: hsl(var(--brand) / 0.28);
+  }
+
+  :where(a, button, input, textarea, select, [tabindex]):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: hsl(var(--muted-foreground) / 0.28);
+    border: 3px solid transparent;
+    background-clip: content-box;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--muted-foreground) / 0.45);
+    background-clip: content-box;
+  }
+
+  input[type="number"] {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-lg border border-border/80 bg-card;
+  }
+  .panel-inset {
+    @apply rounded-md border border-border/70 bg-muted/40;
+  }
+  .mono-label {
+    @apply font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground;
+  }
+  .data-value {
+    @apply font-mono tabular-nums tracking-tight;
+  }
+  .surface-noise {
+    background-image: radial-gradient(hsl(var(--foreground) / 0.05) 0.6px, transparent 0.6px);
+    background-size: 10px 10px;
+  }
+  .hairline-top {
+    box-shadow: inset 0 1px 0 hsl(var(--foreground) / 0.05);
+  }
+  .form-grid {
+    @apply grid gap-5 sm:grid-cols-2;
+  }
+  .settings-section {
+    @apply space-y-5 border-b border-border/70 py-7 last:border-b-0;
+  }
+  .skip-link {
+    @apply fixed left-4 top-3 z-[100] -translate-y-24 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-float transition-transform focus:translate-y-0;
+  }
+  .link-quiet {
+    @apply text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-brand;
+  }
+}
+
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .text-shadow-none {
+    text-shadow: none;
+  }
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+.skeleton {
+  background: linear-gradient(90deg, hsl(var(--muted)) 0%, hsl(var(--muted) / 0.45) 40%, hsl(var(--muted)) 80%);
+  background-size: 200% 100%;
+  animation: shimmer 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (pointer: coarse) {
+  .touch-target {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

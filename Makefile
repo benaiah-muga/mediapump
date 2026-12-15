@@ -1,0 +1,62 @@
+# Mediapump developer shortcuts. Run `make help` for a summary.
+SHELL := /bin/sh
+BINARY := bin/mediapumpd
+
+.PHONY: help install-web web web-lint web-typecheck web-test build run test go-test go-vet fmt gates clean doctor
+
+help:
+	@printf '%s\n' \
+		'Mediapump targets:' \
+		'  make install-web    Install PWA dependencies' \
+		'  make web            Build the PWA into internal/webui/dist' \
+		'  make build          Build the PWA and the daemon binary' \
+		'  make run            Run the daemon on 127.0.0.1:8765 and open the app' \
+		'  make test           Run Go and web unit tests' \
+		'  make gates          Run every release gate (media tools + Chrome needed)' \
+		'  make fmt            Format Go and web source' \
+		'  make clean          Remove build/test artifacts (keeps the embedded PWA and local data)' \
+		'  make doctor         Run the daemon doctor against the default data directory'
+
+install-web:
+	cd web && pnpm install --frozen-lockfile
+
+web:
+	cd web && pnpm build
+
+web-typecheck:
+	cd web && pnpm typecheck
+
+web-lint:
+	cd web && pnpm lint
+
+web-test:
+	cd web && pnpm test
+
+go-vet:
+	go vet ./...
+
+go-test:
+	go test ./...
+
+build: web
+	go build -o $(BINARY) ./cmd/mediapumpd
+
+run: build
+	./$(BINARY) serve --open
+
+test: go-test web-test
+
+gates:
+	@for gate in go-quality web-quality media-pipeline browser-e2e repo-hygiene; do \
+		node scripts/gates/$$gate.mjs || exit $$?; \
+	done
+
+fmt:
+	gofmt -w cmd internal
+	cd web && pnpm exec prettier --write "src/**/*.{ts,tsx,css}" "test/**/*.ts" "*.{js,ts,json,html}"
+
+clean:
+	rm -rf bin web/coverage web/playwright-report web/test-results web/.vite web/.eslintcache
+
+doctor:
+	./$(BINARY) doctor

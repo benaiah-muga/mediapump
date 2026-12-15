@@ -1,0 +1,118 @@
+name: Bug report
+description: Something in Mediapump is broken or behaves unexpectedly.
+title: "[Bug]: "
+labels:
+  - "kind/bug"
+  - "status/triage"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve Mediapump. Please remove cookies, API tokens, private file paths you don't want public, and any personal media before posting.
+
+        For a security vulnerability, do **not** open a public issue. Use the repository's private vulnerability reporting link on the new-issue page.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the actual behavior and what you expected instead.
+      placeholder: "When I ... Mediapump ..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the exact action, page, and any relevant settings. A minimal local fixture is ideal.
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of Mediapump is affected?
+      options:
+        - Overview / URL intake
+        - Downloads / queue
+        - Media Library / playback / subtitles
+        - Playlists / channel monitor
+        - Converter
+        - Storage / file browser
+        - Settings / profiles / access
+        - Engine diagnostics / daemon
+        - PWA install / offline behavior
+        - Not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: How are you running it?
+      options:
+        - Installed PWA against a local daemon
+        - Browser tab against a local daemon
+        - Server-side check / gate script
+        - Development server (pnpm dev)
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: mediapump-version
+    attributes:
+      label: Mediapump version
+      description: From the daemon sidebar/footer, `mediapumpd version`, or the release tag.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: operating-system
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - macOS
+        - Windows
+        - Other / WSL
+    validations:
+      required: true
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      description: "Example: Chrome 146, Safari 26, Firefox 150."
+
+  - type: input
+    id: media-tools
+    attributes:
+      label: yt-dlp and FFmpeg versions
+      description: Use `yt-dlp --version` and `ffmpeg -version`, or the Engine Diagnostics page.
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics and logs
+      description: Paste the relevant failure message, diagnostics summary, or truncated logs. Never include cookies, tokens, or secrets.
+      render: text
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and didn't find this exact problem.
+          required: true
+        - label: I removed cookies, API tokens, secrets, and private information from this report.
+          required: true
+        - label: This is not a request to bypass DRM, CAPTCHAs, paywalls, or other access controls.
+          required: true

@@ -1,0 +1,10 @@
+# Default owners for everything in this repository.
+* @benaiah
+
+# High-signal areas
+/cmd/ @benaiah
+/internal/ @benaiah
+/web/ @benaiah
+/scripts/ @benaiah
+/docs/ @benaiah
+/.github/ @benaiah

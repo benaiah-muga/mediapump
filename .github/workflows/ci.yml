@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    name: Release gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.9.0
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install FFmpeg, yt-dlp, and CLI helpers
+        env:
+          PIP_BREAK_SYSTEM_PACKAGES: "1"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python3 -m pip install --user --upgrade yt-dlp
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Ensure Chrome is available
+        run: |
+          for candidate in /usr/bin/google-chrome /usr/bin/google-chrome-stable /usr/bin/chromium /usr/bin/chromium-browser; do
+            if [ -x "$candidate" ]; then
+              echo "Using $candidate"
+              exit 0
+            fi
+          done
+          sudo apt-get install -y google-chrome-stable
+
+      - name: Install web dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
+      - name: Go quality gate
+        run: node scripts/gates/go-quality.mjs
+
+      - name: Web quality gate
+        run: node scripts/gates/web-quality.mjs
+
+      - name: Media pipeline gate
+        run: node scripts/gates/media-pipeline.mjs
+
+      - name: Browser end-to-end gate
+        run: node scripts/gates/browser-e2e.mjs
+
+      - name: Repository hygiene gate
+        run: node scripts/gates/repo-hygiene.mjs

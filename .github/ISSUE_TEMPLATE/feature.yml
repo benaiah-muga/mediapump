@@ -1,0 +1,62 @@
+name: Feature request
+description: Suggest a new capability or an improvement to Mediapump.
+title: "[Feature]: "
+labels:
+  - "kind/feature"
+  - "status/triage"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Mediapump is local-first and deliberately avoids remote exposure, account systems, telemetry, and protection evasion. Requests that conflict with those constraints need a strong design discussion.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the workflow and pain, not just the proposed button.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What should happen? Include alternatives you considered.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - URL intake / formats
+        - Downloads / queue / scheduling
+        - Media Library / playback
+        - Playlists / channel monitor
+        - Converter
+        - Storage / file browser
+        - Settings / profiles / access
+        - Engine diagnostics / daemon
+        - PWA / accessibility / design
+        - Documentation / community
+        - Not sure
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Constraints
+      options:
+        - label: This can work without remote/cloud services (or the proposal explains why remote access is required).
+          required: true
+        - label: This does not require CAPTCHA solving, DRM bypassing, or access-control evasion.
+          required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and tradeoffs
+      description: Simpler options, existing workarounds, and any security or UX concerns.
