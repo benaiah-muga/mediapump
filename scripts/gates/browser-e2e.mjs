@@ -202,7 +202,24 @@ try {
   assert(installability.installabilityErrors.length === 0, `Chrome reports PWA installability errors: ${JSON.stringify(installability.installabilityErrors)}`);
   console.log("pwa: manifest, active service worker, app-shell cache, and Chrome installability checks passed");
 
+  const settleAnimations = async () => {
+    // Entry animations lower effective opacity. Audit the settled interface so
+    // a 200ms fade is never mistaken for a permanent color-contrast failure.
+    await page
+      .waitForFunction(
+        () =>
+          document.getAnimations().every((animation) => {
+            if (animation.playState !== "running") return true;
+            const timing = animation.effect?.getComputedTiming?.();
+            return timing?.iterations === Infinity;
+          }),
+        undefined,
+        { timeout: 5000 },
+      )
+      .catch(() => {});
+  };
   const audit = async (label) => {
+    await settleAnimations();
     const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
     if (result.violations.length > 0) {
       const details = result.violations
