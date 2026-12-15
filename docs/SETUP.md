@@ -6,7 +6,7 @@ This guide takes you from a fresh machine to a running daemon, an installed app,
 
 ### Go (daemon)
 
-Mediapump v0.1 targets **Go 1.26+** (`go.mod` declares `go 1.26.0`). Install Go from [go.dev/dl](https://go.dev/dl/) or use a version manager. Verify:
+Mediapump v0.2 targets **Go 1.26+** (`go.mod` declares `go 1.26.0`). Install Go from [go.dev/dl](https://go.dev/dl/) or use a version manager. Verify:
 
 ```bash
 go version
@@ -26,28 +26,11 @@ pnpm --version
 
 `web/pnpm-lock.yaml` and `web/pnpm-workspace.yaml` are committed. `pnpm-workspace.yaml` also records the approved build script for esbuild, so a fresh `pnpm install` should not block on ignored builds.
 
-### yt-dlp (extraction and downloads)
+### Native extraction engine
 
-Use a current yt-dlp and make sure the daemon can execute the same binary you test from a shell. A pipx install is the most predictable option:
+Mediapump v0.2 has an in-process extraction and download engine. There is no external downloader binary, Python runtime, or update endpoint to install. The engine supports YouTube videos, playlists, channels, and Shorts; TikTok videos; Instagram video posts and reels; and opt-in direct media or Open Graph pages. Image-only posts and carousels are not supported.
 
-```bash
-pipx install yt-dlp
-# or: python3 -m pip install --user --upgrade yt-dlp
-yt-dlp --version
-```
-
-If your `yt-dlp` is installed outside the daemon's default `PATH`, either:
-
-- Set **Settings → Engine → yt-dlp path** to the executable, or
-- Export `MEDIAPUMP_YTDLP_PATH` before starting the daemon:
-
-```bash
-export MEDIAPUMP_YTDLP_PATH="$HOME/.local/bin/yt-dlp"
-```
-
-> **Snap warning:** A snap-packaged yt-dlp uses a private `/tmp` and may not be able to read Mediapump's data/cookie directory or write into your download folder. The daemon prefers a user-level pip install over a snap on non-Windows systems when it detects one, but the most reliable setup is a pipx/pip install or standalone binary. If yt-dlp reports permissions or temporary-file failures, point the path at that non-snap binary.
-
-Updating matters. YouTube and other sites change extraction behavior over time. `mediapumpd doctor` and the Engine Diagnostics page show the current version. The in-app **Update yt-dlp** action attempts a self-update when the installation supports it; pip/system packages normally need an external update.
+For public content, no extra setup is required beyond FFmpeg and FFprobe. For content that requires a signed-in session, use **Settings → Access** to read legitimate cookies from a browser where you are already signed in, or upload a Netscape-format `cookies.txt`. Mediapump does not solve CAPTCHAs or bypass DRM, paywalls, authentication, or age gates.
 
 ### FFmpeg and FFprobe
 
@@ -72,7 +55,7 @@ Windows: install a trusted FFmpeg build (for example via winget or a release fro
 
 - Chromium-based browsers (Chrome, Edge, Brave, Chromium) provide the best PWA install experience on desktop.
 - Safari supports **File → Add to Dock** on macOS.
-- Firefox supports installation in versions/platforms where the browser exposes it. The app always shows browser-controlled instructions and does not replace them with a custom prompt.
+- Firefox supports installation in versions/platforms where the browser exposes it. The app shows a persistent install invitation that opens browser-specific instructions; the browser's own install control performs the installation.
 - Chrome or Chromium is required to run the browser gate locally (Playwright drives the system browser; it does not bundle one with this repo).
 
 ## 2. Build
@@ -100,7 +83,7 @@ make build
 ./bin/mediapumpd doctor
 ```
 
-`doctor` checks the data folder, tool discovery, FFmpeg/yt-dlp availability, and the port. It reports problems without starting a long-lived server.
+`doctor` checks the data folder, native engine readiness, FFmpeg and FFprobe availability, and the selected port. It reports problems without starting a long-lived server.
 
 ## 3. Run
 
@@ -110,26 +93,30 @@ make build
 
 Defaults:
 
-- Address: `127.0.0.1:8765`
+- Address: `127.0.0.1:8787`, or the port saved from the last successful run
 - Data directory: platform default (see below)
 - Download directory: platform default (see below)
 
-Open **http://127.0.0.1:8765**. The daemon creates its directories, SQLite database, session/token secrets, and seeded profiles on first run.
+Open the URL printed by the daemon. With no explicit address configured, Mediapump uses the saved port when one exists, or `127.0.0.1:8787` otherwise. If that port is busy, it tries the next 12 loopback ports and finally an ephemeral loopback port. It records the effective port in the data directory's `port` file. An explicit `--addr` or `MEDIAPUMP_ADDR` stays strict unless you also pass `--auto-port`.
+
+The daemon creates its directories, SQLite database, session/token secrets, and seeded profiles on first run. The first successful startup with no browser-open marker opens the app in your default browser when a desktop session is available.
 
 Useful flags:
 
 ```text
---addr 127.0.0.1:8765          loopback address (non-loopback addresses are rejected)
+--addr ADDR                    loopback address (non-loopback addresses are rejected)
+--auto-port                    with an explicit address, fall back to the next free loopback port
 --data-dir DIR                 private state: database, logs, secrets, cache
 --download-dir DIR             first-run default media folder
 --web-dir DIR                  serve a local PWA build instead of the embedded one
 --allowed-origin URL           allow a development browser origin (repeatable)
---allow-generic-urls           lab flag: allow direct non-YouTube http(s) media URLs
+--allow-generic-urls           allow direct media URLs and Open Graph video pages
 --log-level debug|info|warn|error
 --open                         open the default browser after startup
+--no-open                      never open the browser automatically
 ```
 
-`--open` uses the platform's browser opener. In headless or container environments, omit it and open the URL from a forwarded browser.
+`--open` uses the platform's browser opener. The first successful startup also opens the browser automatically unless `--no-open` is set. In headless or container environments, pass `--no-open` and open the URL from a forwarded browser.
 
 ### Default directories
 
@@ -138,18 +125,18 @@ Useful flags:
 | Data | `~/.local/share/mediapump` (or `$XDG_DATA_HOME/mediapump`) | `~/Library/Application Support/Mediapump` | `%LOCALAPPDATA%\Mediapump` |
 | Downloads | `~/Downloads/Mediapump` (or `$XDG_DOWNLOAD_DIR/Mediapump`) | `~/Downloads/Mediapump` | `%USERPROFILE%\Downloads\Mediapump` |
 
-Environment overrides: `MEDIAPUMP_DATA_DIR`, `MEDIAPUMP_DOWNLOAD_DIR`, `MEDIAPUMP_YTDLP_PATH`, `MEDIAPUMP_FFMPEG_PATH`, `MEDIAPUMP_FFPROBE_PATH`. `XDG_DATA_HOME` and `XDG_DOWNLOAD_DIR` are honored on Linux. Command-line flags take precedence for the daemon.
+Environment overrides: `MEDIAPUMP_ADDR`, `MEDIAPUMP_DATA_DIR`, `MEDIAPUMP_DOWNLOAD_DIR`, `MEDIAPUMP_FFMPEG_PATH`, `MEDIAPUMP_FFPROBE_PATH`. `XDG_DATA_HOME` and `XDG_DOWNLOAD_DIR` are honored on Linux. Command-line flags take precedence for the daemon.
 
 ## 4. First-run setup
 
-1. The app opens to the Overview. The daemon is already connected and has created a secret API token. No account or sign-in is required.
-2. Paste a YouTube link into the composer. Press **Enter** or **Review**.
+1. The app opens to the Overview. The daemon is already connected and has created a secret API token. No account or sign-in is required. If you opened Mediapump in a browser tab, an Install Mediapump invitation is shown above the content.
+2. Paste a YouTube, TikTok, or Instagram link into the composer. Press **Enter** or **Review**.
 3. Review formats, profile, container, codecs, subtitles, destination, and schedule. Add it to the queue.
 4. Watch progress in Downloads. The completed file is ingested into the Media Library.
 5. Open **Settings** to choose your download folder, concurrency, retry behavior, bandwidth windows, notifications, cookies, and theme.
 6. Configure the daemon to start at login (next section).
 
-If you want access to content that requires a signed-in YouTube session, open **Settings → Access**:
+If you want access to content that requires a signed-in platform session, open **Settings → Access**:
 
 - **Browser cookies:** choose the browser and profile where you're signed in.
 - **Uploaded cookies.txt:** upload a Netscape-format cookie export.
@@ -164,16 +151,16 @@ PWA installation is controlled by the browser.
 | --- | --- |
 | Chrome / Edge / Chromium | Use the install icon in the address bar (it often looks like a small monitor with a down arrow), or the browser menu → **Install Mediapump** / **Install app** / **Apps → Install this site as an app**. |
 | Safari (macOS) | **File → Add to Dock** (or Share → Add to Dock where available). |
-| Firefox | Use the app/install action exposed by your Firefox version and platform. This repo does not pretend a generic custom prompt can install where the browser does not offer it. |
+| Firefox | Use the app/install action exposed by your Firefox version and platform. The in-app invitation explains this route; the browser performs installation. |
 
-The app's own **Install app** button is an instructional dialog, not a fake install prompt. It explains the browser's native route and notes that the installed app is only the control surface.
+The app shows an Install Mediapump invitation until it runs in standalone mode. The invitation and the topbar **Install app** button open instructions for the browser's native installation route and note that the installed app is only the control surface. The browser performs the installation.
 
 After installation:
 
 - The app opens in a standalone window and appears in your OS launcher.
 - The service worker precaches the shell. A new version triggers an in-app **Reload** prompt.
 - **The daemon must still be running.** If it stops, open the app and use the recovery screen to start/reconnect the daemon.
-- There is no system tray icon in v0.1.
+- There is no system tray icon in v0.2.
 
 ## 6. Keep the daemon running at login
 
@@ -181,7 +168,7 @@ After installation:
 ./bin/mediapumpd install-service
 ```
 
-The command installs an appropriate per-user mechanism:
+The command selects a free loopback port, records it, and installs an appropriate per-user mechanism. The installed unit passes `--no-open`, so login does not launch a browser tab. When installed without an explicit address, the unit reads the saved port and can move to the next free loopback port if a later conflict occurs. An explicit service address passes `--auto-port` only when you requested it.
 
 - **Linux:** a systemd user unit. Check it with `systemctl --user status mediapumpd` and logs with `journalctl --user -u mediapumpd`.
 - **macOS:** a LaunchAgent in the user's `LaunchAgents` directory.
@@ -190,7 +177,7 @@ The command installs an appropriate per-user mechanism:
 Pass `--addr` or `--data-dir` if you used non-defaults:
 
 ```bash
-./bin/mediapumpd install-service --addr 127.0.0.1:8765 --data-dir "$HOME/.local/share/mediapump"
+./bin/mediapumpd install-service --addr 127.0.0.1:8787 --data-dir "$HOME/.local/share/mediapump"
 ```
 
 The installed unit points at the absolute binary path from when you ran the installer. Moving the binary or changing paths requires reinstallation:
@@ -224,7 +211,7 @@ cd web
 pnpm dev
 ```
 
-Vite serves on `http://localhost:5173` and proxies `/api` to `http://127.0.0.1:8765`. The daemon allows those origins only because you passed `--allowed-origin`.
+Vite serves on `http://localhost:5173` and proxies `/api` to `http://127.0.0.1:8787` by default. Set `VITE_API_PROXY` if the daemon uses another address. The daemon allows those origins only because you passed `--allowed-origin`.
 
 The production flow is different: after `pnpm build`, the daemon serves the embedded app and API from the same loopback origin. The Vite dev server is not a standalone product.
 
@@ -242,7 +229,7 @@ go vet ./...
 go test ./...
 ```
 
-Full gate definitions and commands are in [GATES.md](../GATES.md) and [DEVELOPMENT.md](DEVELOPMENT.md). The browser and media pipeline gates generate their own local media fixtures; they don't need a YouTube account.
+Full gate definitions and commands are in [GATES.md](../GATES.md) and [DEVELOPMENT.md](DEVELOPMENT.md). The browser, media pipeline, and platform extractor gates generate or mock their own local media fixtures; they do not need live platform access or an account.
 
 ## 8. Upgrading
 
@@ -257,7 +244,7 @@ cd ..
 go build -o bin/mediapumpd ./cmd/mediapumpd
 ```
 
-If you installed the login service, restart it (or log out/in). Your data directory, download folder, library, playlists, and settings stay where they are. Back up the data directory before major upgrades if the library matters to you.
+If you installed the login service, restart it (or log out/in). If that service was installed by v0.1 or earlier, run `mediapumpd install-service` again after upgrading so it uses the current binary and the v0.2 `--no-open` and automatic-port behavior, then restart it. Your data directory, download folder, library, playlists, and settings stay where they are. Back up the data directory before major upgrades if the library matters to you.
 
 The settings export/import feature is the supported way to move configuration between machines. Exports never contain cookies or the API token. If you want to keep cookies, export them separately from the browser and upload them on the target machine; never copy `secrets.json` into a shared location.
 
@@ -278,26 +265,29 @@ A SQLite file copied while the daemon is running may be inconsistent. Use the st
 ### The app says the daemon isn't answering
 
 - Start the daemon: `./bin/mediapumpd serve` (or use the installed login service).
-- Open **http://127.0.0.1:8765**; if you used another `--addr`, use that address.
+- Open the app at the origin you used to install it, or try **http://127.0.0.1:8787**. The daemon prints its actual address, and the selected port is saved in the data directory.
 - Check that a proxy/VPN isn't intercepting loopback traffic.
 - Check the daemon logs in the data directory (`logs/`) and run `./bin/mediapumpd doctor`.
 - Browsers in some configurations block local network requests for the page; allow local network access for this site, then retry.
 
 ### Port already in use
 
-Run `./bin/mediapumpd doctor` or choose another loopback port:
+Run `./bin/mediapumpd doctor`. In automatic mode, Mediapump tries the next loopback ports and prints the address it selected; no manual action is needed. An explicit `--addr` or `MEDIAPUMP_ADDR` is strict unless you also pass `--auto-port`.
+
+To pick a specific loopback port:
 
 ```bash
-./bin/mediapumpd serve --addr 127.0.0.1:8766 --open
+./bin/mediapumpd serve --addr 127.0.0.1:8788 --open
 ```
 
-The app and API must use the same origin. If you change the port and install the app from the new origin, install it again from that origin.
+The app and API must use the same origin. If the effective port changes, open the new origin; the installed app is pinned to the origin used at install time, so reinstall from the new origin if needed.
 
-### yt-dlp errors with permissions, SSL to local HTTP fixtures, or temp-path problems
+### The native engine cannot download a public link
 
-- Snap yt-dlp is a common cause of permission/private-tmp failures. Install yt-dlp with pipx/pip and set `MEDIAPUMP_YTDLP_PATH`.
-- For local lab fixtures, the daemon must be started with `--allow-generic-urls`. Generic links preserve `http://` when the fixture server is HTTP; normal development/production intake should use YouTube.
-- Update yt-dlp if many videos fail with the same extraction or access message.
+- A platform may return a verification page or require a signed-in session. Import legitimate cookies in Settings → Access, or use the browser where you are signed in.
+- Image-only posts and image or mixed carousels are unsupported. Review the message in the composer.
+- For local lab fixtures, start the daemon with `--allow-generic-urls`. Generic links preserve `http://` when the fixture server is HTTP. Normal intake uses the supported platform links.
+- Site behavior changes over time. Install a newer Mediapump release when extraction stops working; there is no separate extractor updater.
 
 ### "Couldn't read the chosen browser cookies"
 
@@ -306,9 +296,9 @@ The app and API must use the same origin. If you change the port and install the
 - Prefer the profile where you're actually signed in.
 - If browser reading is impractical, export a cookies.txt file and upload it in Settings → Access.
 
-### "YouTube asked for a sign-in check"
+### "The platform asked for a sign-in check"
 
-Import legitimate cookies from a signed-in browser, wait a few minutes, and retry. Mediapump intentionally does not solve CAPTCHAs or evade checks. Lower concurrency and avoid aggressive retry loops if rate limits are involved.
+Import legitimate cookies from a signed-in browser, wait a few minutes, and retry. Mediapump intentionally does not solve CAPTCHAs or bypass authentication. Lower concurrency and avoid aggressive retry loops if rate limits are involved. TikTok may present a verification page; retrying without cookies may not help.
 
 ### FFmpeg missing / processing failures
 
@@ -319,7 +309,7 @@ Import legitimate cookies from a signed-in browser, wait a few minutes, and retr
 
 ### The browser isn't offering an install prompt
 
-That's the browser's decision. Use the address-bar or menu install action. Mediapump deliberately doesn't use `beforeinstallprompt` or a fake prompt. On iOS/iPadOS, Safari's share sheet **Add to Home Screen** is the browser-native option; on macOS Safari, use **File → Add to Dock**. Requirements and availability vary by browser version.
+That is the browser's decision. Use the address-bar or menu install action. Mediapump shows an Install Mediapump invitation in a browser tab, but deliberately does not call the volatile install-event APIs or pretend that a page can install itself. On iOS/iPadOS, Safari's share sheet **Add to Home Screen** is the browser-native option; on macOS Safari, use **File → Add to Dock**. Requirements and availability vary by browser version.
 
 ### Notifications don't appear
 

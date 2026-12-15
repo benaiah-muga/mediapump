@@ -275,7 +275,7 @@ export default function StoragePage() {
               <div>
                 <p className="mono-label mb-1">Managed volume</p>
                 <p className="font-display text-2xl font-semibold tracking-[-0.03em]">
-                  {storage ? formatBytes(storage.freeBytes) : "—"}{" "}
+                  {storage ? formatBytes(storage.freeBytes) : "n/a"}{" "}
                   <span className="font-sans text-xs font-normal tracking-normal text-muted-foreground">free</span>
                 </p>
               </div>
@@ -296,8 +296,8 @@ export default function StoragePage() {
             </div>
             <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
               Volume usage includes the rest of your disk. The Media Library currently holds{" "}
-              <span className="font-medium text-foreground">{storage ? formatBytes(storage.library.totalBytes) : "—"}</span> across{" "}
-              {storage?.library.fileCount ?? "—"} {storage?.library.fileCount === 1 ? "file" : "files"}.
+              <span className="font-medium text-foreground">{storage ? formatBytes(storage.library.totalBytes) : "n/a"}</span> across{" "}
+              {storage?.library.fileCount ?? "n/a"} {storage?.library.fileCount === 1 ? "file" : "files"}.
             </p>
           </div>
           <UsageList title="Library by format" total={storage?.library.totalBytes ?? 0} rows={storage?.library.byFormat ?? []} />
@@ -632,7 +632,7 @@ export default function StoragePage() {
                     </button>
                     <div className="hidden shrink-0 text-right sm:block">
                       <p className="w-20 truncate font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
-                        {entry.type === "folder" ? "—" : formatBytes(entry.size)}
+                        {entry.type === "folder" ? "n/a" : formatBytes(entry.size)}
                       </p>
                       <p
                         className="mt-0.5 w-20 truncate font-mono text-[9px] uppercase tracking-wide text-muted-foreground/70"
@@ -723,11 +723,11 @@ export default function StoragePage() {
                       : "File"}
                 </dd>
                 <dt className="font-mono text-[9.5px] uppercase tracking-wide text-muted-foreground">Size</dt>
-                <dd>{dialog.entry.type === "folder" ? "—" : formatBytes(dialog.entry.size)}</dd>
+                <dd>{dialog.entry.type === "folder" ? "n/a" : formatBytes(dialog.entry.size)}</dd>
                 <dt className="font-mono text-[9.5px] uppercase tracking-wide text-muted-foreground">Modified</dt>
-                <dd>{dialog.entry.modifiedAt ? formatDateTime(dialog.entry.modifiedAt) : "—"}</dd>
+                <dd>{dialog.entry.modifiedAt ? formatDateTime(dialog.entry.modifiedAt) : "n/a"}</dd>
                 <dt className="font-mono text-[9.5px] uppercase tracking-wide text-muted-foreground">Extension</dt>
-                <dd>{dialog.entry.extension ? `.${dialog.entry.extension.replace(/^\./, "")}` : "—"}</dd>
+                <dd>{dialog.entry.extension ? `.${dialog.entry.extension.replace(/^\./, "")}` : "n/a"}</dd>
                 <dt className="font-mono text-[9.5px] uppercase tracking-wide text-muted-foreground">Relative path</dt>
                 <dd className="break-all font-mono text-[10px]">{dialog.entry.path}</dd>
               </dl>
@@ -807,7 +807,7 @@ export default function StoragePage() {
                       ? "e.g. Season 1"
                       : dialog.kind === "rename"
                         ? "New name"
-                        : "e.g. Archive/2025 — leave empty for the root"
+                        : "e.g. Archive/2025 (leave empty for the root)"
                   }
                   autoCapitalize="none"
                   autoCorrect="off"

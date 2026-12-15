@@ -12,6 +12,15 @@ describe("extractUrls", () => {
     ]);
   });
 
+  it("recognizes bare TikTok and Instagram links", () => {
+    expect(extractUrls("tiktok.com/@creator/video/7195741644585454894")).toEqual(["https://tiktok.com/@creator/video/7195741644585454894"]);
+    expect(extractUrls("https://www.instagram.com/p/CmCVWoIr9OH/")).toEqual(["https://www.instagram.com/p/CmCVWoIr9OH/"]);
+    expect(extractUrls("instagram.com/reel/DFQe23tOWKz/ vt.tiktok.com/ZS123abc/")).toEqual([
+      "https://instagram.com/reel/DFQe23tOWKz/",
+      "https://vt.tiktok.com/ZS123abc/",
+    ]);
+  });
+
   it("normalizes bare YouTube and www links", () => {
     expect(extractUrls("youtube.com/watch?v=dQw4w9WgXcQ www.youtube.com/watch?v=dQw4w9WgXcQ")).toEqual([
       "https://youtube.com/watch?v=dQw4w9WgXcQ",

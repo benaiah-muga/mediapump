@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/benaiah/mediapump/internal/config"
-	"github.com/benaiah/mediapump/internal/model"
-	"github.com/benaiah/mediapump/internal/organizer"
-	"github.com/benaiah/mediapump/internal/selector"
-	"github.com/benaiah/mediapump/internal/urlinfo"
+	"github.com/benaiah-muga/mediapump/internal/config"
+	"github.com/benaiah-muga/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/organizer"
+	"github.com/benaiah-muga/mediapump/internal/selector"
+	"github.com/benaiah-muga/mediapump/internal/urlinfo"
 )
 
 // ValidationError is returned when a job request cannot be accepted.

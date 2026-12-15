@@ -209,7 +209,7 @@ export async function startDaemon({ binary, dataDir, downloadDir, extraArgs = []
   const baseUrl = `http://127.0.0.1:${port}`;
   const args = [
     "serve", "--addr", `127.0.0.1:${port}`, "--data-dir", dataDir, "--download-dir", downloadDir,
-    "--log-level", "info", ...extraArgs,
+    "--log-level", "info", "--no-open", ...extraArgs,
   ];
   const child = spawn(binary, args, {
     env: { ...process.env, ...env },

@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/benaiah/mediapump/internal/access"
-	"github.com/benaiah/mediapump/internal/catalog"
-	"github.com/benaiah/mediapump/internal/config"
-	"github.com/benaiah/mediapump/internal/model"
-	"github.com/benaiah/mediapump/internal/queue"
-	"github.com/benaiah/mediapump/internal/store"
-	"github.com/benaiah/mediapump/internal/urlinfo"
+	"github.com/benaiah-muga/mediapump/internal/access"
+	"github.com/benaiah-muga/mediapump/internal/catalog"
+	"github.com/benaiah-muga/mediapump/internal/config"
+	"github.com/benaiah-muga/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/queue"
+	"github.com/benaiah-muga/mediapump/internal/store"
+	"github.com/benaiah-muga/mediapump/internal/urlinfo"
 )
 
 var ErrChannelAlreadySaved = errors.New("that channel is already monitored")
@@ -231,7 +231,7 @@ func (s *Service) checkChannelInternal(ctx context.Context, id, trigger string) 
 				body += fmt.Sprintf(" and %d more", len(notified)-3)
 			}
 			if queued > 0 {
-				body += fmt.Sprintf(" — %d queued", queued)
+				body += fmt.Sprintf(": %d queued", queued)
 			}
 			s.notify.Create("new_upload", title, body, "/channels?channel="+ch.ID)
 		}

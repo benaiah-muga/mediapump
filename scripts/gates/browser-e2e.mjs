@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import fs from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import {
@@ -70,10 +69,8 @@ try {
   console.log("== Browser end-to-end gate ==");
   const ffmpeg = findTool("ffmpeg", "MEDIAPUMP_FFMPEG_PATH");
   const ffprobe = findTool("ffprobe", "MEDIAPUMP_FFPROBE_PATH");
-  const ytDlp = findTool("yt-dlp", "MEDIAPUMP_YTDLP_PATH", [path.join(os.homedir(), ".local", "bin", "yt-dlp")]);
   const chrome = chromeCandidates();
   console.log(`tools: chrome=${chrome}`);
-  console.log(`tools: yt-dlp=${ytDlp}`);
 
   tempDir = await makeTemp("mediapump-e2e-gate-");
   const webDir = path.join(repoRoot, "web");
@@ -98,7 +95,7 @@ try {
   fixtureServer = await startFixtureServer(fixtureDir);
   const fixtureUrl = `${fixtureServer.url}/fixture.mp4`;
 
-  const toolEnv = { MEDIAPUMP_YTDLP_PATH: ytDlp, MEDIAPUMP_FFMPEG_PATH: ffmpeg, MEDIAPUMP_FFPROBE_PATH: ffprobe };
+  const toolEnv = { MEDIAPUMP_FFMPEG_PATH: ffmpeg, MEDIAPUMP_FFPROBE_PATH: ffprobe };
   daemon = await startDaemon({
     binary, dataDir, downloadDir, env: toolEnv, extraArgs: ["--allow-generic-urls"],
   });
@@ -152,7 +149,17 @@ try {
   await page.goto(`${daemon.baseUrl}/`, { waitUntil: "networkidle" });
   await page.getByRole("heading", { name: "Bring it down." }).waitFor();
   assert((await page.title()).includes("Mediapump"), "page title should identify Mediapump");
-  console.log("browser: production shell loaded");
+  const installInvite = page.getByRole("complementary", { name: "Install Mediapump" });
+  await installInvite.waitFor();
+  assert(await installInvite.isVisible(), "the persistent install invitation should be visible in a browser tab");
+  assert((await installInvite.getByRole("button", { name: /dismiss/i }).count()) === 0, "the install invitation must not offer dismissal");
+  await installInvite.getByRole("button", { name: "Install app" }).click();
+  const installDialog = page.getByRole("dialog", { name: "Install Mediapump" });
+  await installDialog.waitFor();
+  assert((await installDialog.getByText(/browser controls the installation prompt/i).count()) > 0, "install dialog should explain browser-controlled installation");
+  console.log("browser: production shell loaded with an install invitation");
+  await page.keyboard.press("Escape");
+  await installDialog.waitFor({ state: "hidden" });
 
   const serviceWorker = await page.evaluate(async () => {
     if (!("serviceWorker" in navigator)) return { supported: false };
@@ -195,7 +202,13 @@ try {
     }
     return result;
   };
-  await audit("Overview");
+  await audit("Overview with install invitation");
+  await installInvite.getByRole("button", { name: "Install app" }).click();
+  await installDialog.waitFor();
+  await audit("Install dialog");
+  await page.keyboard.press("Escape");
+  await installDialog.waitFor({ state: "hidden" });
+  assert(await installInvite.isVisible(), "the install invitation must remain visible after closing the install dialog");
   await page.locator("#url-composer").fill(fixtureUrl);
   await page.getByRole("button", { name: "Review", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Review downloads" });
@@ -223,6 +236,30 @@ try {
   const source = await detail.locator("video").getAttribute("src");
   assert(source && source.includes(`/api/v1/library/${libraryItem.id}/stream`), "video player is not streaming from the library Range endpoint");
   await audit("Library detail dialog");
+  await page.goto(`${daemon.baseUrl}/`, { waitUntil: "networkidle" });
+  await page.addInitScript(() => {
+    const original = window.matchMedia.bind(window);
+    window.matchMedia = (query) => {
+      if (query === "(display-mode: standalone)") {
+        return {
+          matches: true,
+          media: query,
+          onchange: null,
+          addListener() {},
+          removeListener() {},
+          addEventListener() {},
+          removeEventListener() {},
+          dispatchEvent() { return false; },
+        };
+      }
+      return original(query);
+    };
+  });
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByRole("heading", { name: "Bring it down." }).waitFor();
+  assert((await page.getByRole("complementary", { name: "Install Mediapump" }).count()) === 0, "the install invitation must be hidden in standalone mode");
+  assert((await page.getByRole("button", { name: "Install app" }).count()) > 0, "the topbar install action must remain available in standalone mode");
+  console.log("browser: install invitation stays visible in browser tabs and hides in standalone mode");
   assert(externalRequests.size === 0, `the PWA made third-party requests: ${[...externalRequests].join(", ")}`);
   assert(consoleErrors.length === 0, `browser console errors: ${consoleErrors.join(" | ")}`);
   assert(pageErrors.length === 0, `browser page errors: ${pageErrors.join(" | ")}`);

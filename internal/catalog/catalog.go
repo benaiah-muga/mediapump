@@ -8,13 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/benaiah/mediapump/internal/access"
-	"github.com/benaiah/mediapump/internal/config"
-	"github.com/benaiah/mediapump/internal/engine"
-	"github.com/benaiah/mediapump/internal/model"
-	"github.com/benaiah/mediapump/internal/selector"
-	"github.com/benaiah/mediapump/internal/store"
-	"github.com/benaiah/mediapump/internal/urlinfo"
+	"github.com/benaiah-muga/mediapump/internal/access"
+	"github.com/benaiah-muga/mediapump/internal/config"
+	"github.com/benaiah-muga/mediapump/internal/engine"
+	"github.com/benaiah-muga/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/selector"
+	"github.com/benaiah-muga/mediapump/internal/store"
+	"github.com/benaiah-muga/mediapump/internal/urlinfo"
 )
 
 const maxPlaylistPreview = 500
@@ -42,32 +42,33 @@ func (s *Service) Analyze(ctx context.Context, params AnalyzeParams) (*model.Med
 	if err != nil {
 		return nil, &access.Failure{
 			Code: "invalid_url", Message: err.Error(),
-			Recommendation: "Paste a complete YouTube video, playlist, or channel link. Example: https://www.youtube.com/watch?v=…",
+			Recommendation: "Paste a complete video, playlist, or channel link from a supported platform.",
 		}
 	}
 	settings, err := s.store.GetSettings()
 	if err != nil {
 		return nil, &access.Failure{Code: "settings_error", Message: "Mediapump couldn't read its settings.", Recommendation: "Check that the data directory is readable and restart the daemon.", Detail: err.Error(), NeedsAttention: true}
 	}
-	cookieArgs, err := s.access.Args(settings.Access)
+	cookies, err := s.access.Cookies(settings.Access)
 	if err != nil {
 		return nil, &access.Failure{
-			Code: "cookie_file_missing", Message: "Cookie file mode is selected, but no cookie file has been uploaded.",
-			Recommendation: "Open Settings → Access to upload a Netscape cookies.txt file, switch to browser cookies, or turn cookies off.", NeedsAttention: true,
+			Code: "cookie_source_error", Message: "Mediapump couldn't read the selected cookie source.",
+			Recommendation: "Open Settings -> Access to upload a Netscape cookies.txt file, choose another browser profile, or turn cookies off.",
+			Detail:         err.Error(), NeedsAttention: true,
 		}
 	}
 	cctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 	flat := info.Kind == urlinfo.KindPlaylist || info.Kind == urlinfo.KindChannel
 	result, err := s.provider.Analyze(cctx, info.URL, engine.AnalyzeOptions{
-		Flat: flat, PlaylistLimit: maxPlaylistPreview, Cookies: cookieArgs,
-		Paths: engine.ToolPaths{YtDlp: settings.Engine.YtDlpPath, FFmpeg: settings.Engine.FFmpegPath, FFprobe: settings.Engine.FFprobePath},
+		Flat: flat, PlaylistLimit: maxPlaylistPreview, Cookies: cookies,
+		Paths: engine.ToolPaths{FFmpeg: settings.Engine.FFmpegPath, FFprobe: settings.Engine.FFprobePath},
 	})
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, &access.Failure{Code: "cancelled", Message: "The analysis was cancelled.", Recommendation: "Try again when you're ready."}
 		}
-		failure := s.access.Classify("yt-dlp", err.Error())
+		failure := s.access.Classify("engine", err.Error())
 		if strings.Contains(strings.ToLower(err.Error()), "deadline exceeded") {
 			failure = access.Failure{
 				Code: "network", Message: "The analysis timed out.", Detail: failure.Detail,
@@ -76,7 +77,7 @@ func (s *Service) Analyze(ctx context.Context, params AnalyzeParams) (*model.Med
 		}
 		return nil, &failure
 	}
-	// The URL kind is more authoritative than yt-dlp's generic "playlist" type.
+	// The URL kind is authoritative when an extractor reports a broad type.
 	switch info.Kind {
 	case urlinfo.KindChannel:
 		result.Type = "channel"

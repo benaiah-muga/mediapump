@@ -25,8 +25,7 @@ try {
   console.log("== Media pipeline gate ==");
   const ffmpeg = findTool("ffmpeg", "MEDIAPUMP_FFMPEG_PATH");
   const ffprobe = findTool("ffprobe", "MEDIAPUMP_FFPROBE_PATH");
-  const ytDlp = findTool("yt-dlp", "MEDIAPUMP_YTDLP_PATH", [path.join(os.homedir(), ".local", "bin", "yt-dlp")]);
-  console.log(`tools: yt-dlp=${ytDlp} ffmpeg=${ffmpeg} ffprobe=${ffprobe}`);
+  console.log(`tools: ffmpeg=${ffmpeg} ffprobe=${ffprobe}`);
 
   const binary = path.join(repoRoot, "bin/mediapumpd");
   console.log("building daemon with embedded PWA");
@@ -42,7 +41,6 @@ try {
   console.log(`fixture: ${fixtureUrl}`);
 
   const toolEnv = {
-    MEDIAPUMP_YTDLP_PATH: ytDlp,
     MEDIAPUMP_FFMPEG_PATH: ffmpeg,
     MEDIAPUMP_FFPROBE_PATH: ffprobe,
   };

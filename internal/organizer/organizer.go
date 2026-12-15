@@ -10,8 +10,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/benaiah/mediapump/internal/config"
-	"github.com/benaiah/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/config"
+	"github.com/benaiah-muga/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/urlinfo"
 )
 
 var reservedNames = map[string]bool{
@@ -65,25 +66,18 @@ func PrepareFilenameTemplate(template string) (string, error) {
 
 // Platform returns a short platform folder for supported URLs.
 func Platform(rawURL string) string {
-	if isYouTube(rawURL) {
-		return "YouTube"
+	if platform := urlinfo.PlatformFor(rawURL); platform != "" {
+		switch platform {
+		case urlinfo.PlatformYouTube, urlinfo.PlatformTikTok, urlinfo.PlatformInstagram:
+			return platform
+		default:
+			return SafeSegment(platform, "Web")
+		}
 	}
 	if u, err := url.Parse(rawURL); err == nil && u.Hostname() != "" {
 		return SafeSegment(strings.TrimPrefix(strings.ToLower(u.Hostname()), "www."), "Web")
 	}
 	return "Web"
-}
-
-func isYouTube(raw string) bool {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return false
-	}
-	h := strings.ToLower(u.Hostname())
-	h = strings.TrimPrefix(h, "www.")
-	h = strings.TrimPrefix(h, "m.")
-	h = strings.TrimPrefix(h, "music.")
-	return h == "youtube.com" || h == "youtu.be" || h == "youtube-nocookie.com"
 }
 
 // FolderParts resolves the configured organization rules into relative directories.

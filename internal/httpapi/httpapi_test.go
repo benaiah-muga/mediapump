@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/benaiah/mediapump/internal/access"
-	"github.com/benaiah/mediapump/internal/app"
-	"github.com/benaiah/mediapump/internal/config"
-	"github.com/benaiah/mediapump/internal/model"
-	"github.com/benaiah/mediapump/internal/security"
+	"github.com/benaiah-muga/mediapump/internal/access"
+	"github.com/benaiah-muga/mediapump/internal/app"
+	"github.com/benaiah-muga/mediapump/internal/config"
+	"github.com/benaiah-muga/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/security"
 )
 
 type testAPI struct {

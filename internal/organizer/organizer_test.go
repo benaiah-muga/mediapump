@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/benaiah/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/model"
 )
 
 func TestSafeSegment(t *testing.T) {
@@ -51,11 +51,13 @@ func TestPrepareFilenameTemplate(t *testing.T) {
 
 func TestPlatform(t *testing.T) {
 	cases := map[string]string{
-		"https://www.youtube.com/watch?v=abc":   "YouTube",
-		"https://youtu.be/abc":                  "YouTube",
-		"https://music.youtube.com/watch?v=abc": "YouTube",
-		"https://www.example.com/video.mp4":     "example.com",
-		"not a url":                             "Web",
+		"https://www.youtube.com/watch?v=abc":                       "YouTube",
+		"https://youtu.be/abc":                                      "YouTube",
+		"https://music.youtube.com/watch?v=abc":                     "YouTube",
+		"https://www.tiktok.com/@creator/video/7195741644585454894": "TikTok",
+		"https://www.instagram.com/p/CmCVWoIr9OH/":                  "Instagram",
+		"https://www.example.com/video.mp4":                         "example.com",
+		"not a url":                                                 "Web",
 	}
 	for input, want := range cases {
 		if got := Platform(input); got != want {

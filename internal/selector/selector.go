@@ -1,267 +1,21 @@
-// Package selector turns user intent into yt-dlp format selectors and FFmpeg
-// post-processing flags. It also implements Smart Quality evaluation.
+// Package selector validates chosen format IDs and implements Smart Quality
+// evaluation for the native engine.
 package selector
 
 import (
 	"fmt"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 
-	"github.com/benaiah/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/model"
 )
 
 var formatIDRE = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 
-// ValidFormatID rejects selector injection in a user-chosen source format ID.
+// ValidFormatID rejects injection attempts in a user-chosen source format ID.
 func ValidFormatID(id string) bool {
 	return id != "" && formatIDRE.MatchString(id)
-}
-
-// BuildResult is passed to the download engine.
-type BuildResult struct {
-	FormatSelector string
-	PostArgs       []string
-	ExplicitFormat bool
-	Container      string
-}
-
-// Build produces a yt-dlp selector and post-processing flags.
-func Build(req model.JobRequest) BuildResult {
-	quality, maxHeight := parseQuality(req.Quality)
-	container := req.Container
-	if container == "" {
-		container = "original"
-	}
-	if req.AudioOnly {
-		return buildAudioOnly(req)
-	}
-	hasExplicit := req.FormatID != "" && ValidFormatID(req.FormatID)
-	var selectorExpr string
-	if hasExplicit {
-		switch {
-		case req.VideoOnly:
-			selectorExpr = fmt.Sprintf("%s/bestvideo", req.FormatID)
-		case req.FormatHasAudio && !req.FormatHasVideo:
-			selectorExpr = fmt.Sprintf("%s/bestvideo+bestaudio/best", req.FormatID)
-		case req.FormatHasAudio:
-			selectorExpr = fmt.Sprintf("%s/best", req.FormatID)
-		default:
-			selectorExpr = fmt.Sprintf("%s+bestaudio/%s/bestvideo+bestaudio/best", req.FormatID, req.FormatID)
-		}
-	} else if req.VideoOnly {
-		selectorExpr = videoOnlySelector(req, container, maxHeight)
-	} else {
-		selectorExpr = videoAudioSelector(req, container, quality, maxHeight)
-	}
-	args := []string{"--format", selectorExpr}
-	hasMerge := !req.VideoOnly && !(hasExplicit && (req.FormatHasAudio || !req.FormatHasVideo))
-	switch container {
-	case "mp4", "webm", "mkv":
-		if hasMerge {
-			args = append(args, "--merge-output-format", container)
-		}
-		// A muxed source format (or a video-only fallback) may not be in the
-		// requested container. Remuxing keeps the codecs and makes the file match
-		// what the interface promised; if codecs are incompatible the failure is
-		// explained and the user can choose Original or the converter.
-		args = append(args, "--remux-video", container)
-	}
-	args = append(args, commonPostArgs(req)...)
-	return BuildResult{FormatSelector: selectorExpr, PostArgs: args, ExplicitFormat: hasExplicit, Container: container}
-}
-
-func buildAudioOnly(req model.JobRequest) BuildResult {
-	selectorExpr := "bestaudio/best"
-	if req.FormatID != "" && ValidFormatID(req.FormatID) && !req.FormatHasVideo {
-		selectorExpr = fmt.Sprintf("%s/bestaudio/best", req.FormatID)
-	}
-	args := []string{"--format", selectorExpr}
-	format := strings.ToLower(req.AudioFormat)
-	if format == "" {
-		format = "mp3"
-	}
-	if format != "original" {
-		args = append(args, "--extract-audio", "--audio-format", format)
-		switch format {
-		case "mp3", "m4a", "opus":
-			if req.AudioBitrate > 0 {
-				args = append(args, "--audio-quality", fmt.Sprintf("%dK", req.AudioBitrate))
-			}
-		}
-	}
-	args = append(args, commonPostArgs(req)...)
-	return BuildResult{FormatSelector: selectorExpr, PostArgs: args, Container: format}
-}
-
-func commonPostArgs(req model.JobRequest) []string {
-	var args []string
-	if req.EmbedMetadata {
-		args = append(args, "--embed-metadata")
-	}
-	if req.EmbedThumbnail || req.WriteThumbnail {
-		args = append(args, "--convert-thumbnails", "jpg")
-	}
-	if req.EmbedThumbnail {
-		args = append(args, "--embed-thumbnail")
-	}
-	if req.WriteThumbnail {
-		args = append(args, "--write-thumbnail")
-	}
-	if req.WriteInfoJSON {
-		args = append(args, "--write-info-json", "--write-description")
-	}
-	if len(req.Subtitles) > 0 {
-		langs := sanitizeLanguages(req.Subtitles)
-		if len(langs) > 0 {
-			args = append(args, "--sub-langs", strings.Join(langs, ","), "--sub-format", "vtt/srt/best")
-			if req.AutoSubtitles {
-				args = append(args, "--write-auto-subs")
-			}
-			if req.WriteSubtitles {
-				args = append(args, "--write-subs")
-			}
-			if req.EmbedSubtitles {
-				args = append(args, "--embed-subs")
-			}
-		}
-	}
-	return args
-}
-
-func sanitizeLanguages(in []string) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, l := range in {
-		l = strings.TrimSpace(l)
-		if l == "" || len(l) > 40 || strings.ContainsAny(l, " \t\r\n\x00,;") {
-			continue
-		}
-		if !seen[l] {
-			seen[l] = true
-			out = append(out, l)
-		}
-	}
-	return out
-}
-
-func videoAudioSelector(req model.JobRequest, container, quality string, maxHeight int) string {
-	h := ""
-	if maxHeight > 0 {
-		h = fmt.Sprintf("[height<=%d]", maxHeight)
-	}
-	if container == "original" {
-		if quality == "best" && maxHeight == 0 {
-			return "best"
-		}
-		return fmt.Sprintf("best%s/best", h)
-	}
-	extF := ""
-	audioF := ""
-	switch container {
-	case "mp4":
-		extF = "[ext=mp4]"
-		audioF = "[ext=m4a]"
-	case "webm":
-		extF = "[ext=webm]"
-		audioF = "[ext=webm]"
-	}
-	audioCodec := ""
-	switch req.AudioCodec {
-	case "m4a":
-		audioCodec = "[acodec^=aac]"
-	case "opus":
-		audioCodec = "[acodec^=opus]"
-	}
-	videoCodec := codecFilter(req.VideoCodec)
-	chains := []string{}
-	add := func(s string) {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			return
-		}
-		for _, c := range chains {
-			if c == s {
-				return
-			}
-		}
-		chains = append(chains, s)
-	}
-	// 1. Preferred codec, container, and audio codec.
-	add("bestvideo" + h + extF + videoCodec + "+bestaudio" + audioF + audioCodec)
-	// 2. Preferred container, requested codec relaxed.
-	add("bestvideo" + h + extF + "+bestaudio" + audioF)
-	// 3. Requested codec relaxed of container, best audio.
-	add("bestvideo" + h + videoCodec + "+bestaudio")
-	// 4. Any best video + audio in the preferred container.
-	add("bestvideo" + h + "+bestaudio" + audioF)
-	// 5. Any best video + best audio.
-	add("bestvideo" + h + "+bestaudio")
-	// 6. Muxed formats and final safety net.
-	add("best" + h + extF)
-	add("best" + h)
-	add("best")
-	return strings.Join(chains, "/")
-}
-
-func videoOnlySelector(req model.JobRequest, container string, maxHeight int) string {
-	h := ""
-	if maxHeight > 0 {
-		h = fmt.Sprintf("[height<=%d]", maxHeight)
-	}
-	if container == "original" {
-		return "bestvideo" + h + "/bestvideo"
-	}
-	extF := ""
-	if container == "mp4" {
-		extF = "[ext=mp4]"
-	} else if container == "webm" {
-		extF = "[ext=webm]"
-	}
-	videoCodec := codecFilter(req.VideoCodec)
-	chains := []string{
-		"bestvideo" + h + extF + videoCodec,
-		"bestvideo" + h + extF,
-		"bestvideo" + h,
-		"bestvideo",
-	}
-	var out []string
-	seen := map[string]bool{}
-	for _, c := range chains {
-		if c != "" && !seen[c] {
-			seen[c] = true
-			out = append(out, c)
-		}
-	}
-	return strings.Join(out, "/")
-}
-
-func codecFilter(codec string) string {
-	switch codec {
-	case "h264":
-		return "[vcodec^=avc1]"
-	case "vp9":
-		return "[vcodec^=vp9]"
-	case "av1":
-		return "[vcodec^=av01]"
-	default:
-		return ""
-	}
-}
-
-func parseQuality(q string) (string, int) {
-	q = strings.ToLower(strings.TrimSpace(q))
-	if q == "" {
-		return "best", 0
-	}
-	if q == "best" || q == "smart" {
-		return q, 0
-	}
-	if h, err := strconv.Atoi(q); err == nil && h >= 144 && h <= 8640 {
-		return q, h
-	}
-	return "best", 0
 }
 
 // Pick is the output of Smart Quality evaluation.
@@ -305,7 +59,7 @@ func Recommend(formats []model.Format, rule model.SmartRule) (Pick, bool) {
 		if f.HasAudio {
 			size, known := formatSize(f)
 			candidates = append(candidates, smartCandidate{
-				formatID: f.ID, height: f.Height, fps: f.FPS, bitrate: f.TotalBitrate, size: size, sizeKnown: known,
+				formatID: f.ID, height: effectiveHeight(f), fps: f.FPS, bitrate: f.TotalBitrate, size: size, sizeKnown: known,
 				label: describeFormat(f), hasAudio: true, container: f.Container, codec: f.VideoCodec,
 			})
 			continue
@@ -334,7 +88,7 @@ func Recommend(formats []model.Format, rule model.SmartRule) (Pick, bool) {
 				size = vSize + aSize
 			}
 			candidates = append(candidates, smartCandidate{
-				formatID: f.ID, height: f.Height, fps: f.FPS, bitrate: f.TotalBitrate, size: size, sizeKnown: combinedKnown,
+				formatID: f.ID, height: effectiveHeight(f), fps: f.FPS, bitrate: f.TotalBitrate, size: size, sizeKnown: combinedKnown,
 				label: describeFormat(f) + " + " + describeFormat(*audio), hasAudio: false, container: f.Container, codec: f.VideoCodec,
 			})
 		}
@@ -467,8 +221,6 @@ func formatSize(f model.Format) (int64, bool) {
 	return 0, false
 }
 
-func formatSizeInfo(f model.Format) (int64, bool) { return formatSize(f) }
-
 func audioQuality(f model.Format) float64 {
 	if f.AudioBitrate > 0 {
 		return f.AudioBitrate
@@ -476,10 +228,23 @@ func audioQuality(f model.Format) float64 {
 	return f.TotalBitrate
 }
 
+func effectiveHeight(f model.Format) int {
+	if f.Width > 0 && f.Height > 0 {
+		if f.Width < f.Height {
+			return f.Width
+		}
+		return f.Height
+	}
+	if f.Height > 0 {
+		return f.Height
+	}
+	return f.Width
+}
+
 func describeFormat(f model.Format) string {
 	parts := []string{}
-	if f.Height > 0 {
-		parts = append(parts, fmt.Sprintf("%dp", f.Height))
+	if height := effectiveHeight(f); height > 0 {
+		parts = append(parts, fmt.Sprintf("%dp", height))
 	}
 	if f.Ext != "" {
 		parts = append(parts, strings.ToUpper(f.Ext))
@@ -517,9 +282,3 @@ func shortCodec(codec string) string {
 		return codec
 	}
 }
-
-// DescribeFormat is the exported label used by API smart picks.
-func DescribeFormat(f model.Format) string { return describeFormat(f) }
-
-// EstimatedMuxedSize returns a known size for a format, if available.
-func EstimatedMuxedSize(f model.Format) (int64, bool) { return formatSizeInfo(f) }

@@ -11,12 +11,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/benaiah/mediapump/internal/config"
-	"github.com/benaiah/mediapump/internal/events"
-	"github.com/benaiah/mediapump/internal/library"
-	"github.com/benaiah/mediapump/internal/model"
-	"github.com/benaiah/mediapump/internal/notify"
-	"github.com/benaiah/mediapump/internal/store"
+	"github.com/benaiah-muga/mediapump/internal/config"
+	"github.com/benaiah-muga/mediapump/internal/events"
+	"github.com/benaiah-muga/mediapump/internal/library"
+	"github.com/benaiah-muga/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/notify"
+	"github.com/benaiah-muga/mediapump/internal/store"
 )
 
 var ErrInvalidState = errors.New("the conversion is not in a state that allows that action")

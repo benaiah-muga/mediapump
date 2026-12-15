@@ -8,10 +8,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/benaiah/mediapump/internal/access"
-	"github.com/benaiah/mediapump/internal/catalog"
-	"github.com/benaiah/mediapump/internal/model"
-	"github.com/benaiah/mediapump/internal/store"
+	"github.com/benaiah-muga/mediapump/internal/access"
+	"github.com/benaiah-muga/mediapump/internal/catalog"
+	"github.com/benaiah-muga/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/store"
 )
 
 var ErrAlreadySaved = errors.New("that playlist is already saved")

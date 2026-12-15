@@ -5,10 +5,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/benaiah/mediapump/internal/config"
-	"github.com/benaiah/mediapump/internal/convert"
-	"github.com/benaiah/mediapump/internal/engine"
-	"github.com/benaiah/mediapump/internal/monitor"
+	"github.com/benaiah-muga/mediapump/internal/config"
+	"github.com/benaiah-muga/mediapump/internal/convert"
+	"github.com/benaiah-muga/mediapump/internal/engine"
+	"github.com/benaiah-muga/mediapump/internal/monitor"
 )
 
 func (a *Server) handleListPlaylists(w http.ResponseWriter, r *http.Request) {
@@ -367,9 +367,7 @@ func (a *Server) enginePaths() (engine.ToolPaths, error) {
 	if err != nil {
 		return engine.ToolPaths{}, err
 	}
-	return engine.ToolPaths{
-		YtDlp: settings.Engine.YtDlpPath, FFmpeg: settings.Engine.FFmpegPath, FFprobe: settings.Engine.FFprobePath,
-	}, nil
+	return engine.ToolPaths{FFmpeg: settings.Engine.FFmpegPath, FFprobe: settings.Engine.FFprobePath}, nil
 }
 
 func (a *Server) handleEngineStatus(w http.ResponseWriter, r *http.Request) {
@@ -382,21 +380,10 @@ func (a *Server) handleEngineStatus(w http.ResponseWriter, r *http.Request) {
 	diagnostics := a.provider.Diagnostics(r.Context(), paths)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"diagnostics": diagnostics, "provider": a.provider.Name(), "access": a.access.Status(settings.Access),
-		"requirements": []string{"yt-dlp (video extraction and download)", "FFmpeg (merging, audio extraction, subtitles, conversion)", "FFprobe (media metadata)"},
+		"requirements": []string{"Mediapump native engine (in-process extraction and download)", "FFmpeg (merging, audio extraction, subtitles, conversion)", "FFprobe (media metadata)"},
 	})
 }
 
 func (a *Server) handleEngineCheck(w http.ResponseWriter, r *http.Request) {
 	a.handleEngineStatus(w, r)
-}
-
-func (a *Server) handleEngineUpdate(w http.ResponseWriter, r *http.Request) {
-	paths, err := a.enginePaths()
-	if err != nil {
-		a.handleServiceError(w, err)
-		return
-	}
-	result := a.provider.Update(r.Context(), paths)
-	fresh := a.provider.Diagnostics(r.Context(), paths)
-	writeJSON(w, http.StatusOK, map[string]any{"result": result, "diagnostics": fresh})
 }

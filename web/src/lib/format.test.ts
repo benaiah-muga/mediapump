@@ -44,7 +44,7 @@ describe("durations", () => {
     expect(formatLongDuration(0)).toBe("Unknown");
     expect(formatLongDuration(90)).toBe("1m 30s");
     expect(formatLongDuration(3660)).toBe("1h 1m");
-    expect(formatEta(0)).toBe("—");
+    expect(formatEta(0)).toBe("n/a");
     expect(formatEta(45)).toBe("45s");
     expect(formatEta(90)).toBe("1m 30s");
     expect(formatEta(3660)).toBe("1h 1m");
@@ -76,6 +76,8 @@ describe("small helpers", () => {
     expect(formatDays([1, 3, 5])).toBe("Mon, Wed, Fri");
     expect(basename("/home/user/Videos/clip.mp4")).toBe("clip.mp4");
     expect(platformName("https://www.youtube.com/watch?v=abc")).toBe("YouTube");
+    expect(platformName("https://www.tiktok.com/@creator/video/7195741644585454894")).toBe("TikTok");
+    expect(platformName("https://www.instagram.com/p/CmCVWoIr9OH/")).toBe("Instagram");
     expect(platformName("https://media.example.com/clip")).toBe("media.example.com");
     expect(platformName("not a url")).toBe("Media");
   });

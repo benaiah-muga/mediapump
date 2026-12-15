@@ -10,13 +10,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/benaiah/mediapump/internal/access"
-	"github.com/benaiah/mediapump/internal/catalog"
-	"github.com/benaiah/mediapump/internal/events"
-	"github.com/benaiah/mediapump/internal/model"
-	"github.com/benaiah/mediapump/internal/notify"
-	"github.com/benaiah/mediapump/internal/queue"
-	"github.com/benaiah/mediapump/internal/store"
+	"github.com/benaiah-muga/mediapump/internal/access"
+	"github.com/benaiah-muga/mediapump/internal/catalog"
+	"github.com/benaiah-muga/mediapump/internal/events"
+	"github.com/benaiah-muga/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/notify"
+	"github.com/benaiah-muga/mediapump/internal/queue"
+	"github.com/benaiah-muga/mediapump/internal/store"
 )
 
 var ErrBusy = errors.New("a sync for this playlist or channel is already running")

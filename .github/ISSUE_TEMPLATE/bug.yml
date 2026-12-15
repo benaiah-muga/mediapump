@@ -70,7 +70,7 @@ body:
     attributes:
       label: Mediapump version
       description: From the daemon sidebar/footer, `mediapumpd version`, or the release tag.
-      placeholder: "0.1.0"
+      placeholder: "0.2.0"
     validations:
       required: true
 
@@ -95,8 +95,8 @@ body:
   - type: input
     id: media-tools
     attributes:
-      label: yt-dlp and FFmpeg versions
-      description: Use `yt-dlp --version` and `ffmpeg -version`, or the Engine Diagnostics page.
+      label: Mediapump engine and FFmpeg versions
+      description: Check the Engine Diagnostics page for the native engine, FFmpeg, and FFprobe versions.
 
   - type: textarea
     id: diagnostics

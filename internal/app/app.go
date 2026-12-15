@@ -8,22 +8,22 @@ import (
 	"sync"
 	"time"
 
-	"github.com/benaiah/mediapump/internal/access"
-	"github.com/benaiah/mediapump/internal/catalog"
-	"github.com/benaiah/mediapump/internal/config"
-	"github.com/benaiah/mediapump/internal/convert"
-	"github.com/benaiah/mediapump/internal/engine"
-	"github.com/benaiah/mediapump/internal/events"
-	"github.com/benaiah/mediapump/internal/files"
-	"github.com/benaiah/mediapump/internal/httpapi"
-	"github.com/benaiah/mediapump/internal/imageproxy"
-	"github.com/benaiah/mediapump/internal/library"
-	"github.com/benaiah/mediapump/internal/monitor"
-	"github.com/benaiah/mediapump/internal/notify"
-	"github.com/benaiah/mediapump/internal/queue"
-	"github.com/benaiah/mediapump/internal/security"
-	"github.com/benaiah/mediapump/internal/store"
-	"github.com/benaiah/mediapump/internal/webui"
+	"github.com/benaiah-muga/mediapump/internal/access"
+	"github.com/benaiah-muga/mediapump/internal/catalog"
+	"github.com/benaiah-muga/mediapump/internal/config"
+	"github.com/benaiah-muga/mediapump/internal/convert"
+	"github.com/benaiah-muga/mediapump/internal/engine"
+	"github.com/benaiah-muga/mediapump/internal/events"
+	"github.com/benaiah-muga/mediapump/internal/files"
+	"github.com/benaiah-muga/mediapump/internal/httpapi"
+	"github.com/benaiah-muga/mediapump/internal/imageproxy"
+	"github.com/benaiah-muga/mediapump/internal/library"
+	"github.com/benaiah-muga/mediapump/internal/monitor"
+	"github.com/benaiah-muga/mediapump/internal/notify"
+	"github.com/benaiah-muga/mediapump/internal/queue"
+	"github.com/benaiah-muga/mediapump/internal/security"
+	"github.com/benaiah-muga/mediapump/internal/store"
+	"github.com/benaiah-muga/mediapump/internal/webui"
 )
 
 type Options struct {
@@ -66,7 +66,7 @@ func New(o Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	provider := engine.NewYtDlp()
+	provider := engine.NewNative()
 	accessManager := access.NewManager(o.Paths.CookieFile)
 	bus := events.NewBus()
 	notifyService := notify.New(st, bus, o.Log)
@@ -154,18 +154,18 @@ func (a *App) healthLoop(ctx context.Context) {
 			return
 		}
 		diag := a.Provider.Diagnostics(ctx, engine.ToolPaths{
-			YtDlp: settings.Engine.YtDlpPath, FFmpeg: settings.Engine.FFmpegPath, FFprobe: settings.Engine.FFprobePath,
+			FFmpeg: settings.Engine.FFmpegPath, FFprobe: settings.Engine.FFprobePath,
 		})
 		signature := diag.Engine.Version + "|" + diag.FFmpeg.Version + "|" + boolString(diag.Healthy)
 		if signature != lastSignature {
-			a.Log.Info("engine health", "healthy", diag.Healthy, "ytDlp", diag.Engine.Version, "ffmpeg", diag.FFmpeg.Version)
+			a.Log.Info("engine health", "healthy", diag.Healthy, "engine", diag.Engine.Version, "ffmpeg", diag.FFmpeg.Version)
 			a.Bus.Publish("engine.status", map[string]any{
-				"healthy": diag.Healthy, "ytDlp": diag.Engine.Version, "ffmpeg": diag.FFmpeg.Version,
+				"healthy": diag.Healthy, "engine": diag.Engine.Version, "ffmpeg": diag.FFmpeg.Version,
 				"checkedAt": diag.CheckedAt,
 			})
 			if !diag.Healthy && wasHealthy && lastSignature != "" {
-				reason := "yt-dlp or FFmpeg isn't available anymore. Open Engine diagnostics to repair it."
-				if diag.Engine.Available && !diag.FFmpeg.Available {
+				reason := "FFmpeg or FFprobe isn't available anymore. Open Engine diagnostics to repair it."
+				if !diag.FFmpeg.Available {
 					reason = "FFmpeg isn't available anymore. Merging, conversion, and audio extraction will fail."
 				}
 				a.Notify.Create("engine_error", "Engine needs attention", reason, "/engine")

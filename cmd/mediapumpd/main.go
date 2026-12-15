@@ -20,16 +20,17 @@ import (
 
 	"github.com/gofrs/flock"
 
-	"github.com/benaiah/mediapump/internal/app"
-	"github.com/benaiah/mediapump/internal/config"
-	"github.com/benaiah/mediapump/internal/engine"
-	"github.com/benaiah/mediapump/internal/files"
-	"github.com/benaiah/mediapump/internal/logging"
-	"github.com/benaiah/mediapump/internal/security"
-	"github.com/benaiah/mediapump/internal/store"
-	"github.com/benaiah/mediapump/internal/svcmgr"
-	"github.com/benaiah/mediapump/internal/version"
-	"github.com/benaiah/mediapump/internal/webui"
+	"github.com/benaiah-muga/mediapump/internal/app"
+	"github.com/benaiah-muga/mediapump/internal/config"
+	"github.com/benaiah-muga/mediapump/internal/engine"
+	"github.com/benaiah-muga/mediapump/internal/files"
+	"github.com/benaiah-muga/mediapump/internal/logging"
+	"github.com/benaiah-muga/mediapump/internal/ports"
+	"github.com/benaiah-muga/mediapump/internal/security"
+	"github.com/benaiah-muga/mediapump/internal/store"
+	"github.com/benaiah-muga/mediapump/internal/svcmgr"
+	"github.com/benaiah-muga/mediapump/internal/version"
+	"github.com/benaiah-muga/mediapump/internal/webui"
 )
 
 type stringList []string
@@ -79,28 +80,36 @@ func run(args []string) int {
 }
 
 func usage() {
-	fmt.Fprintf(os.Stderr, `Mediapump daemon %s — local-first YouTube downloader and media library.
+	fmt.Fprintf(os.Stderr, `Mediapump daemon %s: local-first YouTube, TikTok, and Instagram downloader and media library.
 
 Usage:
   mediapumpd [serve] [flags]        Run the local daemon and serve the PWA (default)
   mediapumpd version                Print version information
   mediapumpd token [--data-dir D]   Print the API bearer token (keep it private)
-  mediapumpd doctor                 Check the data folder, engine, FFmpeg, and port
+  mediapumpd doctor                 Check the data folder, FFmpeg, FFprobe, and port
   mediapumpd install-service        Start the daemon automatically at login
   mediapumpd uninstall-service      Remove automatic startup
 
 Serve flags:
-  --addr 127.0.0.1:8765             Loopback address to listen on
+  --addr ADDR                       Loopback address. Defaults to MEDIAPUMP_ADDR or the last
+                                    selected port, then 127.0.0.1:8787
+  --auto-port                       With an explicit --addr or MEDIAPUMP_ADDR, try nearby free
+                                    loopback ports when the address is busy. Without an
+                                    explicit address, Mediapump already falls back.
   --data-dir DIR                    Private data directory (database, logs, thumbnails)
   --download-dir DIR                Default download folder for a first run
   --web-dir DIR                     Serve a local PWA build instead of the embedded one
   --allowed-origin URL              Additional browser origin for development (repeatable)
-  --allow-generic-urls              Experimental: send non-YouTube direct media links to yt-dlp
+  --allow-generic-urls              Allow arbitrary direct media URLs and pages that expose
+                                    Open Graph video metadata
   --log-level debug|info|warn|error
   --open                            Open the PWA in your browser after startup
+  --no-open                         Never open the browser automatically
 
-The PWA is served from the same loopback origin as the API. Open the printed URL and use
-your browser's "Install app" action for a standalone window and OS application entry.
+The PWA is served from the same loopback origin as the API. The first successful startup
+opens the app in a browser when a desktop session is available. Until it is installed as a
+standalone app, Mediapump shows an install invitation that opens your browser's install
+instructions.
 `, version.Version)
 }
 
@@ -114,40 +123,40 @@ func defaultDataDirFlag(fs *flag.FlagSet) *string {
 	return fs.String("data-dir", "", "data directory (default: platform data folder or MEDIAPUMP_DATA_DIR)")
 }
 
-func isLoopbackListenHost(host string) bool {
-	host = strings.Trim(host, "[]")
-	switch strings.ToLower(host) {
-	case "localhost", "127.0.0.1", "::1":
-		return true
+func resolveListenAddress(flagAddr, portFile string) (string, bool) {
+	if v := strings.TrimSpace(flagAddr); v != "" {
+		return v, true
 	}
-	return false
+	if v := strings.TrimSpace(os.Getenv("MEDIAPUMP_ADDR")); v != "" {
+		return v, true
+	}
+	if port, ok := ports.ReadSavedPort(portFile); ok {
+		return net.JoinHostPort(ports.DefaultHost, strconv.Itoa(port)), false
+	}
+	return ports.DefaultAddr, false
 }
 
-func validateAddr(addr string) error {
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return fmt.Errorf("invalid --addr %q: use host:port, for example 127.0.0.1:8765", addr)
+func canOpenDesktop() bool {
+	switch runtime.GOOS {
+	case "windows", "darwin":
+		return true
+	default:
+		return os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != ""
 	}
-	if !isLoopbackListenHost(host) {
-		return fmt.Errorf("Mediapump %s is local-only and only binds to loopback addresses (127.0.0.1, ::1, or localhost). Remote headless mode needs TLS and remote authentication and is intentionally not enabled in this release", version.Version)
-	}
-	n, err := strconv.Atoi(port)
-	if err != nil || n < 0 || n > 65535 {
-		return fmt.Errorf("invalid port in --addr %q", addr)
-	}
-	return nil
 }
 
 func serve(args []string) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	addr := fs.String("addr", "127.0.0.1:8765", "loopback listen address")
+	addr := fs.String("addr", "", "loopback listen address (default: MEDIAPUMP_ADDR, the saved port, or 127.0.0.1:8787)")
+	autoPort := fs.Bool("auto-port", false, "with an explicit --addr or MEDIAPUMP_ADDR, use nearby free loopback ports when the address is busy")
 	dataDir := defaultDataDirFlag(fs)
 	downloadDir := fs.String("download-dir", "", "default download folder for a first run")
 	webDir := fs.String("web-dir", "", "serve a local built PWA directory instead of the embedded assets")
 	logLevel := fs.String("log-level", "info", "log level")
-	allowGeneric := fs.Bool("allow-generic-urls", false, "experimental: allow direct generic media URLs")
+	allowGeneric := fs.Bool("allow-generic-urls", false, "allow arbitrary direct media URLs and pages with Open Graph video metadata")
 	openBrowser := fs.Bool("open", false, "open the app in the default browser after startup")
+	noOpen := fs.Bool("no-open", false, "never open the browser automatically")
 	showVersion := fs.Bool("version", false, "print version and exit")
 	var origins stringList
 	fs.Var(&origins, "allowed-origin", "extra allowed browser origin for development")
@@ -160,8 +169,8 @@ func serve(args []string) int {
 	if *showVersion {
 		return printVersion()
 	}
-	if err := validateAddr(*addr); err != nil {
-		fmt.Fprintln(os.Stderr, "Error:", err)
+	if *openBrowser && *noOpen {
+		fmt.Fprintln(os.Stderr, "Error: choose either --open or --no-open, not both.")
 		return 2
 	}
 	paths, err := config.ResolvePaths(*dataDir, *downloadDir)
@@ -169,6 +178,13 @@ func serve(args []string) int {
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		return 1
 	}
+	preferred, explicitAddress := resolveListenAddress(*addr, paths.PortFile)
+	if err := ports.Validate(preferred); err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		return 2
+	}
+	allowFallback := !explicitAddress || *autoPort
+
 	log, closeLog, err := logging.New(*logLevel, paths.DataDir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Error: set up logging:", err)
@@ -209,15 +225,20 @@ func serve(args []string) int {
 		web = webui.Handler(webui.Dir(abs))
 	}
 
-	// Bind before expensive initialization so a port collision fails quickly.
-	listener, err := net.Listen("tcp", *addr)
+	listener, actualAddr, fellBack, err := ports.Listen(preferred, allowFallback)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Mediapump couldn't listen on %s: %v\n", *addr, err)
-		fmt.Fprintln(os.Stderr, "If another Mediapump daemon is already running, open its URL instead. Otherwise choose another --addr, for example 127.0.0.1:8766.")
+		fmt.Fprintf(os.Stderr, "Mediapump couldn't listen on %s: %v\n", preferred, err)
+		if allowFallback {
+			fmt.Fprintln(os.Stderr, "No nearby loopback port was available. Choose another --addr, or free a port and try again.")
+		} else {
+			fmt.Fprintln(os.Stderr, "That address is in use. Pass --auto-port to try nearby ports, or choose another --addr such as 127.0.0.1:8788.")
+		}
 		return 1
 	}
 	defer listener.Close()
-	actualAddr := listener.Addr().String()
+	if fellBack {
+		fmt.Fprintf(os.Stderr, "Port %s is busy. Mediapump is using %s instead.\n", preferred, actualAddr)
+	}
 	appURL := "http://" + actualAddr
 	if host, _, _ := net.SplitHostPort(actualAddr); strings.Contains(host, ":") {
 		appURL = "http://[" + host + "]:"
@@ -254,9 +275,28 @@ func serve(args []string) int {
 	}()
 
 	logger.Info("Mediapump daemon started", "url", appURL, "dataDir", paths.DataDir, "downloadDir", paths.DownloadDir, "version", version.Version)
-	fmt.Printf("\nMediapump is ready.\n  App:    %s\n  Data:   %s\n  Daemon: pid %d\n\nOpen the App URL in a Chromium-based browser and use \"Install app\" to add Mediapump to your computer. Closing the browser tab leaves downloads running in the daemon.\n\n", appURL, paths.DataDir, os.Getpid())
+	fmt.Printf("\nMediapump is ready.\n  App:    %s\n  Data:   %s\n  Daemon: pid %d\n\nOpen the app in a Chromium-based browser. Closing the browser tab leaves downloads running in the daemon.\n\n", appURL, paths.DataDir, os.Getpid())
+
+	if !explicitAddress {
+		if port := ports.PortFromAddr(actualAddr); port > 0 {
+			if err := ports.WriteSavedPort(paths.PortFile, port); err != nil {
+				logger.Warn("save selected port", "err", err)
+			}
+		}
+	}
+
+	opened := false
 	if *openBrowser {
-		openInBrowser(appURL)
+		opened = openInBrowser(appURL)
+	} else if !*noOpen && canOpenDesktop() {
+		if _, statErr := os.Stat(paths.OpenedFile); errors.Is(statErr, os.ErrNotExist) {
+			opened = openInBrowser(appURL)
+		}
+	}
+	if opened {
+		if err := os.WriteFile(paths.OpenedFile, []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600); err != nil {
+			logger.Warn("record first browser open", "err", err)
+		}
 	}
 
 	sigCh := make(chan os.Signal, 2)
@@ -335,14 +375,12 @@ func doctor(args []string) int {
 		}
 		fmt.Printf("%s  %-16s %s\n", status, name, detail)
 	}
-	// Data directory writability.
 	check("data folder", writable(paths.DataDir), paths.DataDir)
 	check("download folder", writable(paths.DownloadDir), paths.DownloadDir)
 	if free, total, err := files.DiskUsage(paths.DownloadDir); err == nil {
 		detail := fmt.Sprintf("%s free of %s", humanBytes(free), humanBytes(total))
 		fmt.Printf("INFO  %-16s %s\n", "disk", detail)
 	}
-	// Settings + schema are read from the real database so configured engine paths are tested.
 	defaults := config.DefaultSettings(paths.DownloadDir)
 	st, err := store.Open(paths.DatabaseFile, defaults)
 	if err != nil {
@@ -354,27 +392,33 @@ func doctor(args []string) int {
 			check("settings", false, serr.Error())
 		} else {
 			check("settings", true, "readable")
-			diag := engine.NewYtDlp().Diagnostics(context.Background(), engine.ToolPaths{
-				YtDlp: settings.Engine.YtDlpPath, FFmpeg: settings.Engine.FFmpegPath, FFprobe: settings.Engine.FFprobePath,
+			diag := engine.NewNative().Diagnostics(context.Background(), engine.ToolPaths{
+				FFmpeg: settings.Engine.FFmpegPath, FFprobe: settings.Engine.FFprobePath,
 			})
-			check("yt-dlp", diag.Engine.Available, toolDetail(diag.Engine))
+			check("engine", diag.Engine.Available, toolDetail(diag.Engine))
 			check("ffmpeg", diag.FFmpeg.Available, toolDetail(diag.FFmpeg))
 			check("ffprobe", diag.FFprobe.Available, toolDetail(diag.FFprobe))
-			fmt.Printf("INFO  %-16s yt-dlp path %q · FFmpeg path %q\n", "engine paths", settings.Engine.YtDlpPath, settings.Engine.FFmpegPath)
-			fmt.Printf("INFO  %-16s cookies mode %q · concurrency %d\n", "downloads", settings.Access.Mode, settings.Downloads.ConcurrentDownloads)
+			fmt.Printf("INFO  %-16s FFmpeg path %q, FFprobe path %q\n", "engine paths", settings.Engine.FFmpegPath, settings.Engine.FFprobePath)
+			fmt.Printf("INFO  %-16s cookies mode %q, concurrency %d\n", "downloads", settings.Access.Mode, settings.Downloads.ConcurrentDownloads)
 		}
 		st.Close()
 	}
-	// Is the default port already serving a Mediapump daemon?
-	listener, lerr := net.Listen("tcp", "127.0.0.1:8765")
-	if lerr == nil {
+	preferred, explicitAddress := resolveListenAddress("", paths.PortFile)
+	if err := ports.Validate(preferred); err != nil {
+		fmt.Printf("INFO  %-16s %v\n", "port", err)
+	} else if listener, _, _, lerr := ports.Listen(preferred, false); lerr == nil {
 		listener.Close()
-		fmt.Printf("INFO  %-16s 127.0.0.1:8765 is available\n", "port")
+		fmt.Printf("INFO  %-16s %s is available\n", "port", preferred)
 	} else {
-		fmt.Printf("INFO  %-16s 127.0.0.1:8765 is busy (a daemon may already be running)\n", "port")
+		fmt.Printf("INFO  %-16s %s is busy (another daemon or application may own it)\n", "port", preferred)
+		if !explicitAddress {
+			if alternative, aerr := ports.PickAvailable(preferred, true); aerr == nil {
+				fmt.Printf("INFO  %-16s automatic mode will use %s\n", "fallback", alternative)
+			}
+		}
 	}
 	if !ok {
-		fmt.Println("\nSome checks failed. Install yt-dlp and FFmpeg, or set their paths in Settings → Engine.")
+		fmt.Println("\nSome checks failed. Install FFmpeg and FFprobe, or set their paths in Settings -> Engine.")
 		return 1
 	}
 	fmt.Println("\nAll critical checks passed.")
@@ -418,18 +462,46 @@ func humanBytes(n uint64) string {
 func installService(args []string) int {
 	fs := flag.NewFlagSet("install-service", flag.ContinueOnError)
 	dataDir := defaultDataDirFlag(fs)
-	addr := fs.String("addr", "127.0.0.1:8765", "loopback listen address for the daemon")
+	addr := fs.String("addr", "", "loopback listen address for the daemon")
+	autoPort := fs.Bool("auto-port", false, "with an explicit address, use the next free loopback port when the address is busy")
 	if err := fs.Parse(args); err != nil {
 		return 2
-	}
-	if err := validateAddr(*addr); err != nil {
-		fmt.Fprintln(os.Stderr, "Error:", err)
-		return 1
 	}
 	paths, err := config.ResolvePaths(*dataDir, "")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
 		return 1
+	}
+	preferred, explicitAddress := resolveListenAddress(*addr, paths.PortFile)
+	if err := ports.Validate(preferred); err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		return 1
+	}
+	allowFallback := !explicitAddress || *autoPort
+	listener, actualAddr, fellBack, err := ports.Listen(preferred, allowFallback)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: Mediapump couldn't reserve %s: %v\n", preferred, err)
+		if allowFallback {
+			fmt.Fprintln(os.Stderr, "No nearby loopback port was available. Free a port or choose another --addr.")
+		} else {
+			fmt.Fprintln(os.Stderr, "Choose another --addr or pass --auto-port to try nearby ports.")
+		}
+		return 1
+	}
+	_ = listener.Close()
+	if fellBack {
+		fmt.Fprintf(os.Stderr, "Port %s is busy. The service will use %s.\n", preferred, actualAddr)
+	}
+	if !explicitAddress {
+		if port := ports.PortFromAddr(actualAddr); port > 0 {
+			if err := ports.WriteSavedPort(paths.PortFile, port); err != nil {
+				fmt.Fprintln(os.Stderr, "Warning: could not save the selected port:", err)
+			}
+		}
+	}
+	serviceAddr := ""
+	if explicitAddress {
+		serviceAddr = preferred
 	}
 	binary, err := os.Executable()
 	if err != nil {
@@ -439,13 +511,22 @@ func installService(args []string) int {
 	if resolved, err := filepath.EvalSymlinks(binary); err == nil {
 		binary = resolved
 	}
-	msg, err := svcmgr.Install(binary, paths.DataDir, *addr)
+	msg, err := svcmgr.Install(binary, paths.DataDir, serviceAddr, explicitAddress && allowFallback)
 	fmt.Print(msg)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "\n", err)
 		return 1
 	}
-	fmt.Println("\nMediapump will start at login. Open http://" + *addr + " to install the app in your browser.")
+	target := actualAddr
+	if explicitAddress {
+		target = preferred
+	}
+	fmt.Println("\nMediapump will start at login. Open http://" + target + " to use the app, then use its Install button.")
+	if explicitAddress {
+		fmt.Println("The service uses your configured address and can move to the next free loopback port when --auto-port was enabled.")
+	} else {
+		fmt.Println("The service reads the saved port and moves to the next free loopback port if it becomes occupied.")
+	}
 	return 0
 }
 
@@ -463,7 +544,7 @@ func uninstallService(args []string) int {
 	return 0
 }
 
-func openInBrowser(url string) {
+func openInBrowser(url string) bool {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":
@@ -473,7 +554,16 @@ func openInBrowser(url string) {
 	default:
 		cmd = exec.Command("xdg-open", url)
 	}
-	if err := cmd.Start(); err == nil {
-		go func() { _ = cmd.Wait() }()
+	if err := cmd.Start(); err != nil {
+		return false
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		return err == nil
+	case <-time.After(2 * time.Second):
+		// A browser or launcher that is still running is treated as started.
+		return true
 	}
 }

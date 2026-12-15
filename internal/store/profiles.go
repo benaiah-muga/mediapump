@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/benaiah/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/model"
 )
 
 var ErrBuiltinProfile = errors.New("built-in profiles cannot be deleted")

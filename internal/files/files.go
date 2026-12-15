@@ -17,11 +17,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/benaiah/mediapump/internal/config"
-	"github.com/benaiah/mediapump/internal/library"
-	"github.com/benaiah/mediapump/internal/media"
-	"github.com/benaiah/mediapump/internal/organizer"
-	"github.com/benaiah/mediapump/internal/store"
+	"github.com/benaiah-muga/mediapump/internal/config"
+	"github.com/benaiah-muga/mediapump/internal/library"
+	"github.com/benaiah-muga/mediapump/internal/media"
+	"github.com/benaiah-muga/mediapump/internal/organizer"
+	"github.com/benaiah-muga/mediapump/internal/store"
 )
 
 type ValidationError struct{ Message string }

@@ -1,22 +1,25 @@
-// Package engine isolates extraction engines behind a provider interface. The
-// initial production provider is yt-dlp, invoked without a shell.
+// Package engine contains Mediapump's in-process extraction, selection,
+// downloading, and media post-processing. No external downloader executable is
+// required: platform extractors and the HTTP downloader live in this daemon.
 package engine
 
 import (
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
-	"github.com/benaiah/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/model"
 )
 
-// ToolPaths are optional overrides from Settings → Engine.
+// ToolPaths are optional FFmpeg overrides from Settings -> Engine. Extraction
+// itself needs no configurable executable.
 type ToolPaths struct {
-	YtDlp   string
 	FFmpeg  string
 	FFprobe string
 }
@@ -24,7 +27,7 @@ type ToolPaths struct {
 type AnalyzeOptions struct {
 	Flat          bool
 	PlaylistLimit int
-	Cookies       []string
+	Cookies       []*http.Cookie
 	Paths         ToolPaths
 }
 
@@ -38,11 +41,12 @@ type Progress struct {
 }
 
 type DownloadSpec struct {
+	JobID          string
 	URL            string
 	OutputDir      string
 	OutputTemplate string
-	SelectorArgs   []string
-	Cookies        []string
+	Request        model.JobRequest
+	Cookies        []*http.Cookie
 	Paths          ToolPaths
 	LimitRateKbps  int
 	OnProgress     func(Progress)
@@ -74,39 +78,38 @@ type Diagnostics struct {
 	Healthy   bool     `json:"healthy"`
 }
 
-type UpdateResult struct {
-	Updated       bool   `json:"updated"`
-	Before        string `json:"before"`
-	After         string `json:"after"`
-	Message       string `json:"message"`
-	Output        string `json:"output,omitempty"`
-	VersionBefore string `json:"versionBefore,omitempty"`
-	VersionAfter  string `json:"versionAfter,omitempty"`
-}
-
-// Provider is the extraction-engine seam. Future engines can implement it
-// without touching the queue, library, or API layers.
+// Provider is the extraction-engine seam. Native is the production provider.
 type Provider interface {
 	Name() string
 	Analyze(ctx context.Context, rawURL string, opts AnalyzeOptions) (*model.MediaInfo, error)
 	Download(ctx context.Context, spec DownloadSpec, onProgress func(Progress)) (DownloadResult, error)
 	Diagnostics(ctx context.Context, paths ToolPaths) Diagnostics
-	Update(ctx context.Context, paths ToolPaths) UpdateResult
 }
 
-// YtDlp is the yt-dlp provider.
-type YtDlp struct{}
+// ProviderError contains a bounded description of a failed extraction or
+// download step for the access classifier.
+type ProviderError struct {
+	Tool   string
+	Output string
+	Err    error
+}
 
-func NewYtDlp() *YtDlp { return &YtDlp{} }
+func (e *ProviderError) Error() string {
+	if e.Output != "" {
+		return e.Output
+	}
+	if e.Err != nil {
+		return e.Err.Error()
+	}
+	return "media operation failed"
+}
 
-func (y *YtDlp) Name() string { return "yt-dlp" }
+func (e *ProviderError) Unwrap() error { return e.Err }
 
-var ErrNotConfigured = errors.New("engine executable not found")
+var ErrNotConfigured = errors.New("required media tool not found")
 
-// ResolveTool locates an executable. For yt-dlp it prefers a user-level pip
-// install over a snap build, because snaps often cannot read Mediapump's private
-// data directory (cookie files) or temporary fixtures.
-func ResolveTool(configured, name string, preferUserInstall bool) string {
+// ResolveTool resolves a configured executable or searches PATH.
+func ResolveTool(configured, name string) string {
 	configured = strings.TrimSpace(configured)
 	if configured != "" {
 		if p, err := exec.LookPath(configured); err == nil {
@@ -118,16 +121,6 @@ func ResolveTool(configured, name string, preferUserInstall bool) string {
 		return configured
 	}
 	p, _ := exec.LookPath(name)
-	if preferUserInstall && runtime.GOOS != "windows" {
-		if strings.HasPrefix(p, "/snap/") {
-			if home, err := os.UserHomeDir(); err == nil {
-				candidate := filepath.Join(home, ".local", "bin", name)
-				if isExecutable(candidate) {
-					return candidate
-				}
-			}
-		}
-	}
 	return p
 }
 
@@ -136,23 +129,20 @@ func isExecutable(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-// ResolvePaths fills in concrete executable paths for a tool chain.
+// ResolvePaths fills in concrete FFmpeg and FFprobe executable paths.
 func ResolvePaths(paths ToolPaths) ToolPaths {
-	out := ToolPaths{
-		YtDlp:  ResolveTool(paths.YtDlp, "yt-dlp", true),
-		FFmpeg: ResolveTool(paths.FFmpeg, "ffmpeg", false),
-	}
+	out := ToolPaths{FFmpeg: ResolveTool(paths.FFmpeg, "ffmpeg")}
 	if strings.TrimSpace(paths.FFprobe) != "" {
-		out.FFprobe = ResolveTool(paths.FFprobe, "ffprobe", false)
+		out.FFprobe = ResolveTool(paths.FFprobe, "ffprobe")
 	} else if out.FFmpeg != "" {
 		sibling := filepath.Join(filepath.Dir(out.FFmpeg), "ffprobe"+exeSuffix())
 		if isExecutable(sibling) {
 			out.FFprobe = sibling
 		} else {
-			out.FFprobe = ResolveTool("", "ffprobe", false)
+			out.FFprobe = ResolveTool("", "ffprobe")
 		}
 	} else {
-		out.FFprobe = ResolveTool("", "ffprobe", false)
+		out.FFprobe = ResolveTool("", "ffprobe")
 	}
 	return out
 }
@@ -164,7 +154,7 @@ func exeSuffix() string {
 	return ""
 }
 
-// CommandContext helper used by analyses and diagnostics.
+// commandContext helper used by FFmpeg and diagnostics.
 func commandContext(ctx context.Context, bin string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = sanitizedEnv()
@@ -175,13 +165,12 @@ func sanitizedEnv() []string {
 	env := os.Environ()
 	out := make([]string, 0, len(env)+1)
 	for _, e := range env {
-		if strings.HasPrefix(e, "PYTHONPATH=") || strings.HasPrefix(e, "YTDLP_") {
+		if strings.HasPrefix(e, "NO_COLOR=") {
 			continue
 		}
 		out = append(out, e)
 	}
-	out = append(out, "PYTHONUNBUFFERED=1", "NO_COLOR=1")
-	return out
+	return append(out, "NO_COLOR=1")
 }
 
 func tailString(b []byte, max int) string {
@@ -191,3 +180,6 @@ func tailString(b []byte, max int) string {
 	}
 	return s
 }
+
+// nowUTC is kept small so diagnostics tests can reason about timestamps.
+func nowUTC() string { return time.Now().UTC().Format(time.RFC3339) }

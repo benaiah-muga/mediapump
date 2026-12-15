@@ -1,4 +1,4 @@
-// Package imageproxy fetches community thumbnails from allowlisted YouTube image
+// Package imageproxy fetches thumbnails from allowlisted media-platform image
 // hosts so the PWA never has to make third-party requests. Responses are cached
 // in the daemon data directory.
 package imageproxy
@@ -28,6 +28,22 @@ var allowedHosts = map[string]bool{
 	"yt3.googleusercontent.com": true,
 }
 
+func hostAllowed(raw string) bool {
+	host := strings.ToLower(strings.TrimSuffix(raw, "."))
+	if allowedHosts[host] {
+		return true
+	}
+	switch {
+	case strings.HasSuffix(host, ".cdninstagram.com"):
+		return true
+	case strings.HasSuffix(host, ".tiktokcdn.com"), strings.HasSuffix(host, ".tiktokcdn-us.com"):
+		return true
+	case strings.HasSuffix(host, ".fbcdn.net") && (strings.HasPrefix(host, "scontent") || strings.HasPrefix(host, "instagram.")):
+		return true
+	}
+	return false
+}
+
 type Cache struct {
 	dir    string
 	client *http.Client
@@ -42,7 +58,7 @@ func New(cacheDir string) *Cache {
 			if len(via) >= 4 {
 				return errors.New("too many redirects")
 			}
-			if req.URL.Scheme != "https" || !allowedHosts[strings.ToLower(req.URL.Hostname())] {
+			if req.URL.Scheme != "https" || !hostAllowed(req.URL.Hostname()) {
 				return ErrNotAllowed
 			}
 			return nil
@@ -59,7 +75,7 @@ func validate(raw string) (*url.URL, error) {
 	if u.User != nil {
 		return nil, ErrNotAllowed
 	}
-	if !allowedHosts[strings.ToLower(u.Hostname())] {
+	if !hostAllowed(u.Hostname()) {
 		return nil, ErrNotAllowed
 	}
 	return u, nil
@@ -86,7 +102,7 @@ func (c *Cache) Fetch(ctx context.Context, raw string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	req.Header.Set("User-Agent", "Mediapump/0.1 (local media manager)")
+	req.Header.Set("User-Agent", "Mediapump/0.2 (local media manager)")
 	req.Header.Set("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8")
 	resp, err := c.client.Do(req)
 	if err != nil {

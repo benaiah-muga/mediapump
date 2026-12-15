@@ -168,8 +168,13 @@ type Format struct {
 	Note           string  `json:"note,omitempty"`
 	DynamicRange   string  `json:"dynamicRange,omitempty"`
 	Language       string  `json:"language,omitempty"`
+	AudioIsDefault bool    `json:"-"`
 	HasVideo       bool    `json:"hasVideo"`
 	HasAudio       bool    `json:"hasAudio"`
+	// DirectURL and RequestHeaders are engine-internal. Format IDs are the
+	// public contract; signed source URLs never leave the daemon.
+	DirectURL      string            `json:"-"`
+	RequestHeaders map[string]string `json:"-"`
 }
 
 type PlaylistEntry struct {
@@ -193,6 +198,7 @@ type MediaInfo struct {
 	ID               string          `json:"id"`
 	URL              string          `json:"url"`
 	WebpageURL       string          `json:"webpageUrl"`
+	Platform         string          `json:"platform,omitempty"`
 	Title            string          `json:"title"`
 	Description      string          `json:"description,omitempty"`
 	Uploader         string          `json:"uploader"`

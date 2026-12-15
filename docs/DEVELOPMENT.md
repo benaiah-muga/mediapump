@@ -21,15 +21,26 @@ This guide is for working on Mediapump itself. End-user setup is in [SETUP.md](S
 └── README.md
 ```
 
-The module path is `github.com/benaiah/mediapump`. The browser and Go tests are independent; the integration gates run the real binary against local fixtures.
+The module path is `github.com/benaiah-muga/mediapump`. The browser and Go tests are independent; the integration gates run the real binary against local fixtures.
+
+## Native engine map
+
+- YouTube metadata and captions: `github.com/kkdai/youtube/v2` with Mediapump's format mapping and error classification.
+- TikTok: public page payload parsing (desktop rehydration data or mobile API data) with browser cookies when needed.
+- Instagram: public embed context parsing for video posts and reels.
+- Generic: direct media inspection and Open Graph video extraction behind `--allow-generic-urls`.
+- Browser cookies: `github.com/steipete/sweetcookie` for local browser profile reads, or a validated Netscape `cookies.txt`.
+- Downloads: resumable HTTP streams with idle, analysis, and sidecar timeouts, filename rendering, sidecars, FFmpeg post-processing, and terminal cleanup of partials.
+
+Do not add external downloader processes or extraction wrappers. Required gates use local fixtures and must not require live platform network access.
 
 ## Toolchain
 
 - Go 1.26+
 - Node.js 24+
 - pnpm 11.9+
-- yt-dlp
 - FFmpeg and FFprobe
+- A native extraction engine that is compiled into the daemon; there is no separate extractor executable to install
 - Google Chrome/Chromium for the browser gate
 
 Check the tools:
@@ -38,7 +49,6 @@ Check the tools:
 go version
 node --version
 pnpm --version
-yt-dlp --version
 ffmpeg -version
 ffprobe -version
 ```
@@ -64,7 +74,7 @@ cd web
 pnpm dev
 ```
 
-Go to `http://localhost:5173`. Vite proxies `/api` to the daemon and forwards `/api/v1` traffic. The API allows the explicit dev origins only.
+Go to `http://localhost:5173`. Vite proxies `/api` to `http://127.0.0.1:8787` by default and forwards `/api/v1` traffic. Set `VITE_API_PROXY` if the daemon uses another address. The API allows the explicit dev origins only.
 
 ### Built app served by the daemon
 
@@ -81,11 +91,11 @@ Use this mode for final checks. The production shell and API share one loopback 
 ### Quick smoke tests
 
 ```bash
-curl -s http://127.0.0.1:8765/api/v1/health
-curl -s -c /tmp/mp.txt -H 'X-Mediapump-CSRF: 1' -X POST http://127.0.0.1:8765/api/v1/auth/session
-curl -s -b /tmp/mp.txt http://127.0.0.1:8765/api/v1/settings
+curl -s http://127.0.0.1:8787/api/v1/health
+curl -s -c /tmp/mp.txt -H 'X-Mediapump-CSRF: 1' -X POST http://127.0.0.1:8787/api/v1/auth/session
+curl -s -b /tmp/mp.txt http://127.0.0.1:8787/api/v1/settings
 TOKEN="$(./bin/mediapumpd token)"
-curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8765/api/v1/jobs
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/api/v1/jobs
 ```
 
 ## Testing
@@ -102,7 +112,7 @@ go build -o bin/mediapumpd ./cmd/mediapumpd
 The API integration tests construct a real app with a temporary data/download folder, a real SQLite database, and an `httptest` server. They do not start the scheduler, so job-creation tests don't call YouTube. They cover:
 
 - URL detection/normalization and generic-URL opt-in.
-- yt-dlp selector generation and Smart Quality selection.
+- Native format selection, Smart Quality selection, portrait resolution caps, and extractor fixtures for YouTube, TikTok, Instagram, and generic media.
 - Safe folder/filename/path organization.
 - Access failure classification and cookie validation.
 - Settings/profile validation and normalization.
@@ -110,6 +120,7 @@ The API integration tests construct a real app with a temporary data/download fo
 - Cookies upload/remove, export sanitization, config import.
 - File operations and traversal containment.
 - Job creation/listing/filtering and queue pause/resume.
+- Image-proxy host allowlists for supported platform thumbnails.
 
 ### Web
 
@@ -132,20 +143,25 @@ node scripts/gates/go-quality.mjs
 node scripts/gates/web-quality.mjs
 node scripts/gates/media-pipeline.mjs
 node scripts/gates/browser-e2e.mjs
+node scripts/gates/port-resilience.mjs
+node scripts/gates/platform-extractors.mjs
 node scripts/gates/repo-hygiene.mjs
 ```
 
 Each script prints its expected success line. See [GATES.md](../GATES.md).
 
 - `media-pipeline.mjs` generates an MP4 fixture with FFmpeg and an HTTP fixture server, builds the daemon and PWA, starts the daemon with `--allow-generic-urls`, authenticates, analyzes and queues the fixture, waits for ingest, converts it with FFmpeg, and verifies the output with ffprobe.
-- `browser-e2e.mjs` starts a fresh daemon/data dir, serves a fixture, launches system Chrome through Playwright, checks API protections, verifies installability metadata and the service worker, completes a composer-to-library flow through the real UI, and runs axe on the main view. It also expects no console/page errors.
+- `browser-e2e.mjs` starts a fresh daemon/data dir, serves a fixture, launches system Chrome through Playwright, checks API protections, verifies installability metadata and the service worker, confirms the install invitation, completes a composer-to-library flow through the real UI, and runs axe on the main view. It also expects no console/page errors.
+- `port-resilience.mjs` occupies a saved port, verifies automatic fallback, saved-port update, first-run browser launch, and strict failure for an explicit busy address.
+- `platform-extractors.mjs` runs fixture-based Go tests for YouTube merge and audio selection, TikTok desktop and mobile page payloads, Instagram embed payloads, and generic media extraction.
+- `repo-hygiene.mjs` checks AGENTS.md, the no-em-dash policy, the absence of external extractor references in operational code, documentation links, and PWA assets.
 - The browser gate uses the system Chrome executable; set `CHROME_PATH` to override discovery. It is not a substitute for testing every browser engine manually.
 
 Never point the gates at a real user data directory. Each gate uses an ephemeral temp directory.
 
 ## Working with local fixtures
 
-The production daemon rejects non-YouTube URLs. The development flag `--allow-generic-urls` lets the real yt-dlp provider fetch direct media URLs (for example, a local MP4 served over loopback). Generic URLs preserve their HTTP scheme when allowed, so local HTTP fixture servers work.
+The production daemon rejects arbitrary direct URLs unless `--allow-generic-urls` is set. The flag lets the native engine fetch direct media URLs and Open Graph pages (for example, a local MP4 served over loopback). Generic URLs preserve their HTTP scheme when allowed, so local HTTP fixture servers work. Supported platform links work without the flag.
 
 ```bash
 mkdir -p .tmp/fixture
@@ -171,7 +187,7 @@ Useful fixture names for screenshots should be created in a temporary data direc
 - All API calls go through `web/src/api.ts`. Browser mutations use the typed client, which adds the local CSRF marker. Panels and pages should handle loading, empty, error, and offline states.
 - UI primitives live under `web/src/components/ui` (Radix + Tailwind). Prefer dialogs, menus, selects, switches, and tabs from there so focus management and keyboard behavior stay consistent.
 - Use native browser patterns from the Modern Web Guidance recommendations: native dialogs for modal UI, native controls for media and file pickers, browser-controlled PWA install, lazy images for off-screen thumbnails, visible labels, and responsive layouts using real content.
-- Do not reintroduce `beforeinstallprompt`, fake install prompts, inline scripts, third-party runtime CDNs, or direct third-party image/font requests in the browser.
+- Do not reintroduce volatile browser install-event APIs, fake OS-install dialogs, inline scripts, third-party runtime CDNs, or direct third-party image/font requests in the browser. The Install Mediapump invitation and its instructional dialog are the approved installation pattern.
 - The service worker is generated by VitePWA. It precaches the app shell only. Do not add runtime caching for API, media, thumbnails, or image-proxy URLs without a security and privacy review.
 - The PWA build output goes to `internal/webui/dist`; the Go daemon embeds that directory. Rebuild the web app before building the daemon when UI or manifest files change.
 
@@ -213,7 +229,7 @@ Add it in `internal/access/access.go` in the classification switch, ahead of bro
 - Prefer guarded SQL transitions for job/conversion state over read-modify-write in handlers.
 - The job request is a snapshot. Don't resolve profile/default values lazily at download time beyond the explicit smart re-evaluation.
 - Do not log secrets, cookie contents, or full bearer tokens. Logs may include local paths and IDs useful for support.
-- New external tools should be optional capabilities with diagnostics, not hard crashes on startup.
+- FFmpeg and FFprobe are the only external media tools. New external tools should be optional capabilities with diagnostics, not hard crashes on startup.
 
 ## Design references
 
@@ -228,7 +244,8 @@ Add it in `internal/access/access.go` in the classification switch, ahead of bro
 1. `pnpm typecheck`, `pnpm test`, `pnpm lint`, `pnpm build`.
 2. `go vet ./...`, `go test ./...`, `go test -race ./...`.
 3. Build the daemon after the web build.
-4. Run all five gates and record evidence in `GATES.md`.
+4. Run all seven gates and record evidence in `GATES.md`.
 5. Update `CHANGELOG.md` and the version in `internal/version/version.go` if releasing.
-6. Tag `vX.Y.Z`; the release workflow builds cross-platform binaries with injected version/commit/date.
-7. Verify the release binary serves the UI, `/api/v1/health` reports the right API version, and the PWA install dialog matches the shipped browser behavior.
+6. Run an independent review agent over the full release diff, fix blocking findings, and record the review in `GATES.md`.
+7. Tag `vX.Y.Z`; the release workflow builds cross-platform binaries with injected version/commit/date.
+8. Verify the release binary serves the UI, `/api/v1/health` reports the right API version, and the PWA install invitation matches the shipped browser behavior.

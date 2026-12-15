@@ -2,19 +2,20 @@
 
 Mediapump is two cooperating programs that ship together:
 
-1. **`mediapumpd`** — a Go daemon that owns durable state, the download queue, media processing, library metadata, the file browser, scheduling, and the HTTP API.
-2. **The PWA** — a React application built with Vite and served by the daemon from the same loopback origin. It is a control surface, not the engine.
+1. **`mediapumpd`**: a Go daemon that owns durable state, the download queue, media processing, library metadata, the file browser, scheduling, and the HTTP API.
+2. **The PWA**: a React application built with Vite and served by the daemon from the same loopback origin. It is a control surface, not the engine.
 
 This split is deliberate. A browser tab can be closed, crash, or run on a device that goes to sleep. A download that survives those events needs a process that does not. Keeping the engine in a local service also lets every part of the product share one SQLite database and one set of filesystem rules.
 
 ## Process and deployment model
 
 - One daemon process per data directory, enforced by a file lock (`flock`).
-- The daemon binds to loopback (default `127.0.0.1:8765`). Non-loopback bind addresses are rejected.
+- The daemon binds to loopback (default `127.0.0.1:8787`, or a saved or fallback loopback port). Non-loopback bind addresses are rejected. In automatic mode it uses the saved port when present, or the default otherwise. If that port is busy, it tries the next 12 loopback ports, then an ephemeral loopback port, and saves the effective port. An explicit address is strict unless `--auto-port` is passed.
 - The HTTP server and the embedded PWA share one origin. There is no CORS allowlist open to the internet and no separate frontend server in production.
 - Long-lived goroutines: queue scheduler and workers, conversion workers, monitor scheduler, health loop, SSE subscribers.
 - The browser authenticates with a signed HttpOnly cookie; scripts may use a bearer token from the private data directory.
-- A login service can be installed per platform (`mediapumpd install-service`).
+- A login service can be installed per platform (`mediapumpd install-service`). It receives `--no-open` and a selected free loopback port.
+- The first successful startup opens the app in a browser when a desktop session is available and the `first-run-opened` marker is absent.
 
 ```mermaid
 flowchart TB
@@ -29,7 +30,7 @@ flowchart TB
         Auth[Session, CSRF, Host & Origin guards]
         Queue[queue.Manager]
         Catalog[catalog.Service]
-        Engine[engine.Provider\nYtDlp]
+        Engine[engine.Provider\nNative]
         Selector[selector]
         Organizer[organizer]
         Access[access.Manager]
@@ -84,15 +85,15 @@ flowchart TB
 
 | Package | Responsibility |
 | --- | --- |
-| `cmd/mediapumpd` | CLI, flags, loopback validation, single-instance lock, logging setup, signal handling, service installation, wiring and graceful shutdown. |
+| `cmd/mediapumpd` | CLI, flags, loopback validation, port fallback and persistence, first-run browser launch, single-instance lock, logging setup, signal handling, service installation, wiring and graceful shutdown. |
 | `internal/app` | Constructs the services, starts/stops background loops, and exposes the HTTP handler. |
 | `internal/httpapi` | chi router, authentication, CSRF, Host/Origin guards, JSON API, SSE, security headers, request size limits, strict JSON decoding, static PWA fallback. |
 | `internal/store` | SQLite access (modernc.org/sqlite, pure Go), schema migrations, settings, jobs, profiles, library records, collections, playlists, channels, sync runs, conversions, notifications. |
 | `internal/queue` | Job validation and profile/default merging, scheduler loop, concurrency, pause/resume/cancel/retry, reordering, retry backoff with jitter, progress throttling, library ingest, notifications, recovery. |
-| `internal/engine` | Provider interface and yt-dlp implementation: analysis (`-J`), download, progress parsing, raw info parsing, diagnostics, update check, tool resolution. |
-| `internal/selector` | Format selectors, audio-only behavior, post-processing flags, quality parsing, explicit format-ID validation, and Smart Quality evaluation. |
+| `internal/engine` | Provider interface and native implementation: YouTube, TikTok, Instagram, and generic extraction; format selection; resumable HTTP downloads; FFmpeg merging, audio, subtitles, thumbnails, and metadata; diagnostics and tool resolution. |
+| `internal/selector` | Explicit format-ID validation and Smart Quality evaluation, including short-side portrait resolution. Actual format selection lives in the native engine. |
 | `internal/organizer` | Portable safe folder segments, filename template ID injection, destination path resolution, containment checks. |
-| `internal/access` | Cookie validation/storage, cookie argument construction, failure classification, safe recommendations, status. |
+| `internal/access` | Cookie validation/storage, cookie loading for the native engine, failure classification, safe recommendations, status. |
 | `internal/catalog` | Analysis entry point for videos, playlists, and channels; download-state annotations; smart picks. |
 | `internal/library` | Ingest downloads and conversions, ffprobe metadata, thumbnails, subtitles, fingerprints, reconciliation, filesystem-to-library sync. |
 | `internal/media` | FFprobe parsing, fingerprints, thumbnail extraction, format labels, native metadata fields. |
@@ -100,7 +101,8 @@ flowchart TB
 | `internal/convert` | Persistent FFmpeg conversion queue, modes/targets, progress, cancel/retry, output ingest, cleanup. |
 | `internal/monitor` | Saved playlist sync, channel checks, filtering, auto-download, scheduling, history, notifications. |
 | `internal/notify` | Persisted in-app notifications, unread counts, setting gates, best-effort native desktop notifications. |
-| `internal/imageproxy` | Allowlisted YouTube image fetch with disk cache. |
+| `internal/imageproxy` | Allowlisted platform image fetch with disk cache for YouTube, TikTok, and Instagram thumbnail hosts. |
+| `internal/redact` | Strips URL credentials and signed query material from transport errors, status bodies, and classifier details before they are stored or logged. |
 | `internal/security` | API token/session key storage, signed session values, bearer parsing, loopback-host detection, origin comparison. |
 | `internal/config` | Defaults, validation/normalization, paths, built-in profiles, sanitized export. |
 | `internal/webui` | Embedded PWA (`go:embed`), SPA fallback, cache policy for generated assets. |
@@ -114,10 +116,10 @@ flowchart TB
 ### Analysis
 
 1. PWA sends `POST /api/v1/analyze` with a URL and optional profile ID.
-2. `catalog.Service` calls `urlinfo.DetectWith` to recognize and normalize the link. YouTube links are canonicalized; non-YouTube links require `--allow-generic-urls`.
-3. Cookie arguments are built from the current access settings.
-4. yt-dlp runs with a bounded context (120 seconds) and `-J`, with `--flat-playlist` for playlists/channels.
-5. Raw JSON is normalized into formats, playlist entries, subtitles, and other metadata.
+2. `catalog.Service` calls `urlinfo.DetectWith` to recognize and normalize the link. YouTube, TikTok, and Instagram links are canonicalized. Generic media and Open Graph pages require the `--allow-generic-urls` opt-in; the default build accepts known platforms.
+3. Cookies are loaded from the current access settings for the in-process HTTP client.
+4. The native engine dispatches to the YouTube, TikTok, Instagram, or generic extractor. Requests use bounded contexts; YouTube metadata comes from the Go client, TikTok parses the public page's desktop or mobile payload, Instagram parses the public embed context, and generic pages inspect direct media or Open Graph tags.
+5. Formats, playlist entries, captions, thumbnails, platform metadata, and access requirements are normalized into the public `MediaInfo` shape. Raw direct media URLs stay engine-internal and are never serialized to the client.
 6. The store annotates download/queue state. The profile's Smart rule, if enabled, evaluates formats and attaches a recommendation.
 7. The PWA renders any of three review forms: video, playlist/channel, or a mixed list.
 
@@ -129,7 +131,7 @@ flowchart TB
 2. Loads settings and the selected (or default) profile.
 3. Optionally applies profile values (`applyProfile`). The review UI usually sends an explicit request instead.
 4. Fills unset values from the profile and then global defaults.
-5. Validates smart rules, scheduling, duplicate policy, container/codec/quality combinations, and input bounds.
+5. Validates smart rules, scheduling, container/codec/quality combinations, and input bounds.
 6. Creates a `queued` job in SQLite and triggers the scheduler.
 
 The job request is a **snapshot** stored with the job. Editing settings or profiles later does not rewrite already-queued work.
@@ -184,22 +186,17 @@ Media files remain plain files in managed folders; SQLite records point to them.
 - `Analyze`
 - `Download`
 - `Diagnostics`
-- `Update`
 
-The current implementation shells out to yt-dlp with argument arrays. A future provider could adapt another extractor without changing queue or API semantics. The engine wrapper owns parsing of raw JSON, progress line prefixes, post-move path capture, sidecar discovery, diagnostics, and cancellation.
+The production provider is `engine.Native`. It performs extraction, selection, downloading, and post-processing inside the daemon. There is no external downloader process and no update endpoint. A future provider could adapt another source without changing queue or API semantics.
 
 ### Format selection
 
-`selector.Build` converts a resolved job request into:
+The native engine converts a resolved job request into a chosen source format plus FFmpeg post-processing:
 
-- A yt-dlp `--format` selector with codec/ext/height filters and fallbacks.
-- Post-processing flags for merging, remuxing, audio extraction, bitrate, metadata, thumbnails, and subtitles.
-
-Key rules:
-
-- Explicit format IDs are validated against a restricted character set and inserted only after validation. They cannot inject selector syntax.
-- Video+audio uses fallback chains from preferred codec/container down to any best video + best audio and final muxed fallbacks.
-- Audio-only selects best audio, applies extraction when requested, and uses bitrate only for lossy encoders.
+- Video+audio chooses the best compatible video stream and matching audio stream, then merges them when needed. Fallback stages relax container and codec constraints only after preferred constraints fail.
+- Audio-only selects the best audio stream and extracts it with the requested codec and bitrate when applicable.
+- Explicit format IDs are validated against a restricted character set and matched against fresh analysis at download time. They cannot inject paths or command arguments.
+- Quality caps use the short side of portrait formats, so a 576x1024 vertical clip is treated as 576p for a 720p cap.
 - The queue records both the resolved request and the output path, and verifies the result stays within the configured destination.
 
 ### Smart Quality
@@ -227,9 +224,9 @@ The client mirror is advisory. The worker's evaluation is authoritative. The eva
 - Uploaded cookies are validated (basic Netscape shape), size-limited, saved atomically with owner-only permissions, and never included in config exports or API payloads (only status and path metadata are exposed).
 - Failures are classified into stable codes such as `bot_check`, `rate_limited`, `cookie_error`, `drm`, `engine_missing`, `processing_failed`, `storage_full`, and `network`.
 - Each classification carries a message and recommendation. The recommendations are intentionally legitimate: sign in with your own browser, use cookies you're entitled to, lower concurrency, update tools, choose another format, or stop.
-- There is no CAPTCHA-solving, DRM-bypass, client-spoofing, or protection-evasion code path.
+- There is no CAPTCHA-solving, DRM-bypass, age-gate, paywall, or access-control evasion code path. Browser-shaped request headers are used only to load public media pages and are never used to solve a challenge or bypass authentication.
 
-Screens and jobs surface these classifications instead of raw yt-dlp dumps. Raw details remain available behind a disclosure/details area for debugging.
+Screens and jobs surface these classifications instead of raw extractor output. Bounded technical details remain available behind a disclosure area for debugging.
 
 ## Library and files
 
@@ -285,7 +282,7 @@ Progress is parsed from FFmpeg output and pushed through SSE. The output is inge
 
 ### Installation
 
-Installation is browser-controlled. The UI explains the browser's own install action and does not use `beforeinstallprompt`, a custom install prompt, or APIs the guidance considers inappropriate for cross-browser install UX. The manifest includes name, icons, standalone display, theme colors, and app shortcuts.
+Installation is browser-controlled. While the app runs in a browser tab, a persistent Install Mediapump invitation and the topbar Install app action open browser-specific instructions. The app does not call the volatile `beforeinstallprompt` event or `navigator.install`, in line with Modern Web Guidance. The manifest includes name, icons, standalone display, theme colors, and app shortcuts.
 
 ### Security in the browser
 
@@ -293,7 +290,7 @@ Installation is browser-controlled. The UI explains the browser's own install ac
 - Cookie-authenticated mutations require `X-Mediapump-CSRF: 1`. Bearer-token (`Authorization`) requests from scripts do not rely on cookies and therefore do not need the marker.
 - CSP restricts scripts, styles, images, media, fonts, workers, and frames. The only inline style permission is the minimum Radix/UI inline style usage; fonts are self-hosted assets.
 - `Permissions-Policy` disables camera, microphone, geolocation, payment, USB, serial, Bluetooth, local-network, and loopback-network APIs.
-- The image proxy only accepts allowlisted YouTube image hosts, preventing SSRF through arbitrary remote image URLs.
+- The image proxy only accepts allowlisted image hosts for YouTube, TikTok, and Instagram, preventing SSRF through arbitrary remote image URLs.
 
 ## Security boundaries and threat model
 
@@ -302,14 +299,16 @@ Installation is browser-controlled. The UI explains the browser's own install ac
 - Other websites making authenticated requests through the user's browser: blocked by Host/Origin/Sec-Fetch-Site checks, SameSite cookies, and the CSRF marker.
 - DNS rebinding: Host header must be loopback.
 - Path traversal from URL-derived or file-browser input: validated and contained.
-- Injection through yt-dlp format IDs, filenames, language tags, or URLs: restricted syntax and argument arrays, not shells.
+- Injection through format IDs, filenames, language tags, or URLs: restricted syntax, validated values, and argument arrays, not shells.
 - Accidental secret disclosure through config export: exports are sanitized.
-- Cookie leakage to the browser: only status metadata is returned; content is passed to yt-dlp from the private data directory.
+- Cookie leakage to the browser: only status metadata is returned; cookie contents stay in the private data directory and the in-process HTTP client.
+- Signed media URL leakage through error text: transport errors and status bodies are passed through `internal/redact`, so userinfo, queries, and fragments are removed before a failure reaches a job, API response, or SSE event.
+- Output overwrites: the final path is reserved with an exclusive lock before download. Non-source temporary files and final sidecars are removed on failure. Source `.part` files survive retryable failures and pause/cancel for resume, then are removed after terminal failure or success. Filename components are truncated on UTF-8 boundaries while preserving the stable ID.
 
 **What it does not protect against**
 
 - A malicious process or user with the same OS account can read the data directory, run the daemon's token command, or access downloaded files. Loopback is not an OS sandbox.
-- A compromised yt-dlp or FFmpeg binary is trusted as part of the installation. Use trusted releases.
+- A compromised FFmpeg or FFprobe binary is trusted as part of the installation. Use trusted releases.
 - The daemon is not designed to face the public internet. Remote mode is deliberately disabled and discussed in [REMOTE.md](REMOTE.md).
 - Downloaded media is untrusted input for the browser's media stack. The app avoids executing media metadata as script and treats titles/descriptions as text.
 
@@ -318,7 +317,8 @@ Installation is browser-controlled. The UI explains the browser's own install ac
 - On startup, interrupted jobs and conversions are recovered to a runnable state.
 - Jobs that cannot be retried keep their durable failure state and are visible in history.
 - If the daemon is down, the PWA shows connectivity state and reconnects with jittered backoff. Cached data remains visible where possible.
-- Disk-full, unavailable tools, missing cookie files, invalid settings, and malformed input are mapped to actionable errors.
+- Disk-full, unavailable tools, missing cookie files, invalid settings, malformed input, truncated streams, and stalled bodies are mapped to actionable errors.
+- A body-read inactivity watchdog closes downloads that stop sending data. Metadata, subtitle, and thumbnail requests also run under bounded contexts. Retryable jobs keep partial source files; terminal failures remove them.
 - The daemon exposes `/api/v1/diagnostics` and `/api/v1/daemon` for support and smoke tests.
 
 ## Design decisions and tradeoffs
@@ -327,7 +327,7 @@ Installation is browser-controlled. The UI explains the browser's own install ac
 - **Single-loopback origin:** removes CORS complexity and makes the security model testable. The tradeoff is that remote access is not available yet.
 - **Go daemon + browser UI:** separate lifecycles and durable background processing. The tradeoff is more moving parts than a pure client-side downloader.
 - **SSE over polling:** progress feels immediate and is cheap to fan out. The tradeoff is that the client must handle reconnect and health fallbacks, which it does.
-- **Provider interface:** yt-dlp is isolated behind a small contract. The tradeoff is that engine-specific diagnostics still need careful classification.
+- **Provider interface:** extraction is isolated behind a small contract. The tradeoff is that platform-specific failure diagnostics still need careful classification.
 - **Prompt updates, no silent reload:** avoids interrupting work; the tradeoff is that users must accept updates.
 
 For API details, see [API.md](API.md). For the local development loop and tests, see [DEVELOPMENT.md](DEVELOPMENT.md).

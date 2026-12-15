@@ -4,93 +4,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/benaiah/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/model"
 )
 
-func hasArg(args []string, values ...string) bool {
-	for i := 0; i+len(values) <= len(args); i++ {
-		match := true
-		for j := range values {
-			if args[i+j] != values[j] {
-				match = false
-				break
-			}
-		}
-		if match {
-			return true
-		}
-	}
-	return false
-}
-
-func TestBuildAudioOnly(t *testing.T) {
-	result := Build(model.JobRequest{
-		Quality: "best", AudioOnly: true, AudioFormat: "mp3", AudioBitrate: 192,
-		EmbedMetadata: true, WriteSubtitles: true, Subtitles: []string{"en", "bad language", "de"},
-	})
-	if result.FormatSelector != "bestaudio/best" {
-		t.Errorf("selector = %q", result.FormatSelector)
-	}
-	if result.Container != "mp3" {
-		t.Errorf("container = %q, want mp3", result.Container)
-	}
-	if !hasArg(result.PostArgs, "--extract-audio", "--audio-format", "mp3") {
-		t.Errorf("missing audio extraction args: %v", result.PostArgs)
-	}
-	if !hasArg(result.PostArgs, "--audio-quality", "192K") {
-		t.Errorf("missing audio quality args: %v", result.PostArgs)
-	}
-	if !hasArg(result.PostArgs, "--sub-langs", "en,de") {
-		t.Errorf("subtitle languages were not sanitized: %v", result.PostArgs)
-	}
-	if strings.Contains(strings.Join(result.PostArgs, " "), "bad language") {
-		t.Errorf("unsafe subtitle language leaked into args: %v", result.PostArgs)
-	}
-	if !contains(result.PostArgs, "--embed-metadata") {
-		t.Errorf("missing metadata flag: %v", result.PostArgs)
-	}
-}
-
-func TestBuildVideoQualityAndContainer(t *testing.T) {
-	result := Build(model.JobRequest{
-		Quality: "720", Container: "mp4", VideoCodec: "h264", AudioCodec: "m4a",
-	})
-	for _, want := range []string{
-		"bestvideo[height<=720][ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=aac]",
-		"bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]",
-		"best[height<=720]",
-	} {
-		if !strings.Contains(result.FormatSelector, want) {
-			t.Errorf("selector missing %q: %s", want, result.FormatSelector)
-		}
-	}
-	if result.ExplicitFormat {
-		t.Error("expected implicit quality selector")
-	}
-	if !hasArg(result.PostArgs, "--merge-output-format", "mp4") || !contains(result.PostArgs, "--remux-video") {
-		t.Errorf("missing merge/remux args: %v", result.PostArgs)
-	}
-}
-
-func TestBuildVideoOnlyAndOriginalContainer(t *testing.T) {
-	result := Build(model.JobRequest{Quality: "1080", Container: "mp4", VideoOnly: true, VideoCodec: "vp9"})
-	if !strings.HasPrefix(result.FormatSelector, "bestvideo[height<=1080][ext=mp4][vcodec^=vp9]") {
-		t.Errorf("video-only selector = %q", result.FormatSelector)
-	}
-	if hasArg(result.PostArgs, "--merge-output-format", "original") {
-		t.Errorf("original container should not add merge flags: %v", result.PostArgs)
-	}
-	if result.Container != "mp4" {
-		t.Errorf("container = %q", result.Container)
-	}
-	original := Build(model.JobRequest{Quality: "1080", Container: "original", VideoOnly: true, VideoCodec: "vp9"})
-	if original.FormatSelector != "bestvideo[height<=1080]/bestvideo" {
-		t.Errorf("original-container video-only selector = %q", original.FormatSelector)
-	}
-}
-
-func TestBuildRejectsSelectorInjection(t *testing.T) {
-	if ValidFormatID("137") != true {
+func TestValidFormatID(t *testing.T) {
+	if !ValidFormatID("137") {
 		t.Error("plain numeric format IDs should be valid")
 	}
 	for _, bad := range []string{"", "137+best", "137/best", "137 --exec", "137;rm", strings.Repeat("1", 129)} {
@@ -98,39 +16,6 @@ func TestBuildRejectsSelectorInjection(t *testing.T) {
 			t.Errorf("ValidFormatID(%q) = true, want false", bad)
 		}
 	}
-	result := Build(model.JobRequest{FormatID: "137+best", FormatHasVideo: true, Quality: "best", Container: "mp4"})
-	if result.ExplicitFormat || strings.Contains(result.FormatSelector, "137+best") {
-		t.Errorf("unsafe format ID was used: explicit=%v selector=%q", result.ExplicitFormat, result.FormatSelector)
-	}
-	explicit := Build(model.JobRequest{FormatID: "137", FormatHasVideo: true, FormatHasAudio: false, Quality: "best", Container: "mp4"})
-	if !explicit.ExplicitFormat || !strings.HasPrefix(explicit.FormatSelector, "137+bestaudio/137/") {
-		t.Errorf("explicit selector = %+v", explicit)
-	}
-}
-
-func TestBuildPostProcessingFlags(t *testing.T) {
-	result := Build(model.JobRequest{
-		AudioOnly: true, AudioFormat: "flac", Quality: "best",
-		EmbedThumbnail: true, WriteThumbnail: true, WriteInfoJSON: true,
-		Subtitles: []string{"en"}, AutoSubtitles: true, EmbedSubtitles: true, WriteSubtitles: true,
-	})
-	for _, flag := range []string{"--convert-thumbnails", "--embed-thumbnail", "--write-thumbnail", "--write-info-json", "--write-description", "--write-auto-subs", "--write-subs", "--embed-subs"} {
-		if !contains(result.PostArgs, flag) {
-			t.Errorf("missing %s in %v", flag, result.PostArgs)
-		}
-	}
-	if hasArg(result.PostArgs, "--audio-quality", "192K") {
-		t.Errorf("flac should not receive a lossy bitrate flag: %v", result.PostArgs)
-	}
-}
-
-func contains(values []string, wanted string) bool {
-	for _, value := range values {
-		if value == wanted {
-			return true
-		}
-	}
-	return false
 }
 
 func testFormats() []model.Format {
@@ -213,5 +98,16 @@ func TestRecommendSizeCapExcludesUnknownSizes(t *testing.T) {
 	}
 	if _, ok := Recommend(nil, model.SmartRule{Enabled: true}); ok {
 		t.Error("empty formats should not yield a pick")
+	}
+}
+
+func TestRecommendUsesShortSideForPortrait(t *testing.T) {
+	formats := []model.Format{
+		{ID: "vertical-576", Ext: "mp4", Container: "mp4", VideoCodec: "h264", Width: 576, Height: 1024, HasVideo: true, HasAudio: true, TotalBitrate: 1500, Filesize: 1024},
+		{ID: "vertical-1080", Ext: "mp4", Container: "mp4", VideoCodec: "h264", Width: 1080, Height: 1920, HasVideo: true, HasAudio: true, TotalBitrate: 3000, Filesize: 2048},
+	}
+	pick, ok := Recommend(formats, model.SmartRule{Enabled: true, MaxHeight: 720})
+	if !ok || pick.FormatID != "vertical-576" || pick.Height != 576 {
+		t.Fatalf("portrait pick = %+v, ok=%v", pick, ok)
 	}
 }

@@ -12,7 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Thumbnail } from "@/components/thumbnail";
 import { compactNumber, formatBytes, formatDate, formatDuration, formatLongDuration } from "@/lib/format";
-import { estimateForQuality, formatLabel, formatSize, recommendSmart } from "@/lib/smart";
+import { estimateForQuality, formatEffectiveHeight, formatLabel, formatSize, isStoryboard, recommendSmart } from "@/lib/smart";
 import { cn } from "@/lib/utils";
 import type { CreateJobInput, DownloadProfile, Format, MediaInfo, Settings, SmartRule } from "@/types";
 
@@ -134,7 +134,7 @@ function filePreview(info: MediaInfo, settings: Settings, options: VideoOptions,
   const today = new Date();
   const dateLabel = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
   for (const token of options.organization) {
-    if (token === "platform") parts.push("YouTube");
+    if (token === "platform") parts.push(info.platform || "Web");
     else if (token === "channel" && info.uploader) parts.push(sanitizeSegment(info.uploader) || "Unknown creator");
     else if (token === "category" && options.category.trim()) parts.push(sanitizeSegment(options.category));
     else if (token === "date") parts.push(dateLabel);
@@ -194,7 +194,12 @@ export function VideoReview({ info, settings, profiles }: VideoReviewProps) {
     () =>
       formats
         .filter((format) => format.hasVideo)
-        .sort((a, b) => (b.height ?? 0) - (a.height ?? 0) || (b.fps ?? 0) - (a.fps ?? 0) || (b.totalBitrate ?? 0) - (a.totalBitrate ?? 0)),
+        .sort(
+          (a, b) =>
+            formatEffectiveHeight(b) - formatEffectiveHeight(a) ||
+            (b.fps ?? 0) - (a.fps ?? 0) ||
+            (b.totalBitrate ?? 0) - (a.totalBitrate ?? 0),
+        ),
     [formats],
   );
   const audioFormats = React.useMemo(
@@ -204,9 +209,18 @@ export function VideoReview({ info, settings, profiles }: VideoReviewProps) {
   const smart = profile.config.smart?.enabled ? profile.config.smart : null;
   const smartRecommendation = React.useMemo(() => recommendSmart(formats, smart), [formats, smart]);
 
+  const qualityCap = /^\d+$/.test(options.quality) ? Number(options.quality) : 0;
+  const noSourceAtCap =
+    qualityCap > 0 &&
+    formats.some((format) => format.hasVideo && !isStoryboard(format)) &&
+    !formats.some((format) => format.hasVideo && !isStoryboard(format) && formatEffectiveHeight(format) <= qualityCap);
+
   const heights = React.useMemo(() => {
     const values = new Set<number>();
-    for (const format of formats) if (format.hasVideo && format.height) values.add(format.height);
+    for (const format of formats) {
+      const height = formatEffectiveHeight(format);
+      if (format.hasVideo && height) values.add(height);
+    }
     if (/^\d+$/.test(options.quality)) values.add(Number(options.quality));
     if (/^\d+$/.test(profile.config.quality)) values.add(Number(profile.config.quality));
     return [...values].sort((a, b) => b - a);
@@ -552,6 +566,11 @@ export function VideoReview({ info, settings, profiles }: VideoReviewProps) {
                   </button>
                 ))}
               </div>
+              {noSourceAtCap && (
+                <p className="mt-2 text-[11px] leading-relaxed text-warning">
+                  No source is at or below {qualityCap}p. Mediapump will use the closest available source, which is above the cap.
+                </p>
+              )}
               {smart && (
                 <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
                   {smartRuleSummary(smart)}
@@ -624,7 +643,8 @@ export function VideoReview({ info, settings, profiles }: VideoReviewProps) {
                   </SelectContent>
                 </Select>
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  If your first choice isn't offered at that resolution, Mediapump falls back to the next compatible source.
+                  If your first choice isn't offered at that resolution, Mediapump falls back to the next compatible source. If no source is
+                  at or below the cap, it uses the closest available source above the cap.
                 </p>
               </div>
             </div>
@@ -655,7 +675,7 @@ export function VideoReview({ info, settings, profiles }: VideoReviewProps) {
             <div className="flex items-center justify-between gap-4 rounded-md border border-border/70 bg-background/40 px-3 py-3">
               <div>
                 <Label htmlFor={`${ids}-video-only`} className="text-[13px]">
-                  Video only — skip audio
+                  Video only (skip audio)
                 </Label>
                 <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
                   Download the selected video stream with no audio track.
@@ -857,21 +877,21 @@ export function VideoReview({ info, settings, profiles }: VideoReviewProps) {
               <ToggleRow
                 id={`${ids}-embedthumb`}
                 label="Embed thumbnail"
-                description="Adds cover art for audio and supported video containers."
+                description="Adds cover art for audio and supported video containers when the source provides an image."
                 checked={options.embedThumbnail}
                 onChange={(checked) => update({ embedThumbnail: checked })}
               />
               <ToggleRow
                 id={`${ids}-writethumb`}
                 label="Save thumbnail file"
-                description="Keeps a JPEG thumbnail beside the media."
+                description="Keeps the platform thumbnail as a JPEG beside the media when available."
                 checked={options.writeThumbnail}
                 onChange={(checked) => update({ writeThumbnail: checked })}
               />
               <ToggleRow
                 id={`${ids}-infojson`}
                 label="Save metadata JSON"
-                description="Writes yt-dlp's info JSON and a description file beside the media."
+                description="Writes a metadata JSON file and a description file beside the media."
                 checked={options.writeInfoJson}
                 onChange={(checked) => update({ writeInfoJson: checked })}
               />
@@ -918,7 +938,7 @@ export function VideoReview({ info, settings, profiles }: VideoReviewProps) {
                 placeholder="%(title)s [%(id)s].%(ext)s"
               />
               <p className="text-[11px] leading-relaxed text-muted-foreground">
-                yt-dlp fields like <code className="font-mono">%(title)s</code>, <code className="font-mono">%(id)s</code>, and{" "}
+                Fields such as <code className="font-mono">%(title)s</code>, <code className="font-mono">%(id)s</code>, and{" "}
                 <code className="font-mono">%(ext)s</code> are supported. The template must end with{" "}
                 <code className="font-mono">.%(ext)s</code>.
               </p>
@@ -942,8 +962,8 @@ export function VideoReview({ info, settings, profiles }: VideoReviewProps) {
                 {filenamePreview}
               </p>
               <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                The final name is produced by yt-dlp after it reads the real media metadata. If a filename has no ID, Mediapump adds one so
-                two videos with the same title don't collide.
+                Mediapump resolves the final name after it reads the real media metadata. If a filename has no ID, Mediapump adds one so two
+                videos with the same title don't collide.
               </p>
             </div>
           </TabsContent>

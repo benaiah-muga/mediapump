@@ -10,7 +10,6 @@ import type {
   DaemonInfo,
   DownloadProfile,
   EngineInfoResponse,
-  EngineUpdateResult,
   FileListing,
   FileSearchResult,
   Health,
@@ -334,7 +333,6 @@ export const api = {
   engine: {
     status: () => apiRequest<EngineInfoResponse>("/engine/status"),
     check: () => apiRequest<EngineInfoResponse>("/engine/check", { method: "POST" }),
-    update: () => apiRequest<EngineUpdateResult>("/engine/update", { method: "POST" }),
   },
 
   subtitles: {

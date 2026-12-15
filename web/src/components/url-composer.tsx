@@ -58,8 +58,7 @@ export function UrlComposer() {
   const submit = () => {
     if (!openReview(value)) {
       toast.error("That doesn't look like a media link", {
-        description:
-          "Paste a YouTube video, playlist, channel, or Shorts URL. You can include several links separated by spaces or new lines.",
+        description: "Paste a YouTube, TikTok, or Instagram link. You can include several links separated by spaces or new lines.",
       });
       textareaRef.current?.focus();
       return;
@@ -111,7 +110,7 @@ export function UrlComposer() {
                 submit();
               }
             }}
-            placeholder="Paste a YouTube link, playlist, channel, or Shorts URL…"
+            placeholder="Paste a YouTube, TikTok, or Instagram link…"
             aria-describedby="url-composer-hint"
             spellCheck={false}
             autoCapitalize="none"

@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { Activity, AlertTriangle, CheckCircle2, KeyRound, Loader2, RefreshCcw, ShieldCheck, Terminal, Wrench } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, KeyRound, Loader2, RefreshCcw, ShieldCheck, Terminal } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError, api } from "@/api";
 import { PageHeader } from "@/components/page-header";
@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { useEngineStatus } from "@/hooks/use-api";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { EngineUpdateResult, ToolInfo } from "@/types";
+import type { ToolInfo } from "@/types";
 
 interface FailurePattern {
   code: string;
@@ -26,8 +26,8 @@ interface DiagnosticsLike {
 const FAILURE_GUIDE = [
   {
     code: "Sign-in check",
-    title: "YouTube asks for a sign-in check",
-    body: "Import cookies from a browser where you're already signed in. Mediapump won't solve CAPTCHAs or circumvent platform checks.",
+    title: "The platform asks for a sign-in check",
+    body: "Import cookies from a browser where you're already signed in. Mediapump won't solve CAPTCHAs or bypass authentication.",
   },
   {
     code: "Temporary limits",
@@ -65,39 +65,29 @@ export default function EnginePage() {
     }
   };
 
-  const updateEngine = async () => {
-    try {
-      const response: EngineUpdateResult = await api.engine.update();
-      toast(response.result.updated ? "yt-dlp updated" : "Update check finished", { description: response.result.message });
-      queryClient.setQueryData(["engine"], (previous: typeof engineQuery.data) =>
-        previous ? { ...previous, diagnostics: response.diagnostics } : previous,
-      );
-      await queryClient.invalidateQueries({ queryKey: ["diagnostics"] });
-    } catch (error) {
-      toast.error("Couldn't update yt-dlp", { description: error instanceof ApiError ? error.message : "The daemon didn't respond." });
-    }
-  };
-
   return (
     <div className="animate-fade-up">
       <PageHeader
         eyebrow="System health"
         title="Engine diagnostics"
-        description="yt-dlp extracts video and metadata; FFmpeg muxes, converts, and processes subtitles; FFprobe reads technical details. Check their health and update when needed."
+        description="Mediapump's native engine extracts video and metadata in-process; FFmpeg muxes, converts, and processes subtitles; FFprobe reads technical details. No external downloader is required."
         actions={
           <>
             <Button variant="outline" onClick={() => void runCheck()} disabled={engineQuery.isFetching}>
               {engineQuery.isFetching ? <Loader2 className="animate-spin" /> : <RefreshCcw />} Run diagnostics
-            </Button>
-            <Button variant="outline" onClick={() => void updateEngine()} disabled={engineQuery.isFetching}>
-              <Wrench /> Update yt-dlp
             </Button>
           </>
         }
       />
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <ToolCard tool={engine?.engine} name="yt-dlp" role="Extraction & download engine" icon={Terminal} loading={engineQuery.isLoading} />
+        <ToolCard
+          tool={engine?.engine}
+          name="Mediapump engine"
+          role="In-process YouTube, TikTok, Instagram, and direct media extraction"
+          icon={Terminal}
+          loading={engineQuery.isLoading}
+        />
         <ToolCard
           tool={engine?.ffmpeg}
           name="FFmpeg"
@@ -123,11 +113,16 @@ export default function EnginePage() {
             />
             {engine ? (engine.healthy ? "Engine chain ready" : "Needs attention") : "Checking engine chain"}
           </span>
-          <span className="font-mono text-[9.5px] uppercase tracking-wide">Checked {engine ? formatDateTime(engine.checkedAt) : "—"}</span>
-          <span>Provider: {engineQuery.data?.provider ?? "yt-dlp"}</span>
+          <span className="font-mono text-[9.5px] uppercase tracking-wide">
+            Checked {engine ? formatDateTime(engine.checkedAt) : "not yet"}
+          </span>
+          <span>
+            Provider:{" "}
+            {engineQuery.data?.provider === "native" || !engineQuery.data?.provider ? "Mediapump native engine" : engineQuery.data.provider}
+          </span>
         </div>
         <Link to="/settings?tab=engine" className="text-xs text-muted-foreground hover:text-foreground">
-          Engine paths in Settings →
+          FFmpeg paths in Settings →
         </Link>
       </div>
 
@@ -269,11 +264,10 @@ export default function EnginePage() {
       <div className="mt-8 rounded-lg border border-border/70 bg-muted/15 p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="max-w-2xl">
-            <p className="text-sm font-medium">Keeping yt-dlp current matters</p>
+            <p className="text-sm font-medium">Extraction ships with Mediapump</p>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              YouTube changes its site regularly. If many videos fail with the same access or extraction error, update yt-dlp first. Updates
-              that come from pip or a system package manager can't self-update from Mediapump; the button reports the right command when
-              that happens.
+              Site behavior changes over time. Extraction fixes arrive with Mediapump releases, so there is no separate downloader to
+              install, update, or patch. FFmpeg and FFprobe remain the only external media tools.
             </p>
           </div>
           <code className="shrink-0 self-start rounded-md border border-border/70 bg-background/70 px-3 py-2 font-mono text-[11px]">

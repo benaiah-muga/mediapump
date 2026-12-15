@@ -149,7 +149,7 @@ export default function SubtitlesPage() {
         <EmptyState
           icon={Captions}
           title="No subtitle sidecars in your library"
-          description="Download subtitles when you render a video — choose Embed or Write subtitle files in the review's Output tab, or set it in the download profile. Existing .vtt and .srt files beside downloaded media are discovered automatically."
+          description="Download subtitles when you render a video: choose Embed or Write subtitle files in the review's Output tab, or set it in the download profile. Existing .vtt and .srt files beside downloaded media are discovered automatically."
           action={
             <Button asChild variant="outline" size="sm">
               <Link to="/settings?tab=downloads">Subtitle defaults</Link>
@@ -243,7 +243,7 @@ export default function SubtitlesPage() {
         <p className="font-medium text-foreground/90">Sidecars vs. embedded tracks</p>
         <p className="mt-1">
           This page manages subtitle files stored beside your media. Tracks muxed inside an MKV or MP4 appear in the Library player's
-          subtitle picker. If a download didn't request subtitles, you can create a new job with subtitles enabled — or use a profile that
+          subtitle picker. If a download didn't request subtitles, you can create a new job with subtitles enabled, or use a profile that
           writes sidecars by default.
         </p>
       </div>

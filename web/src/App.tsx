@@ -102,8 +102,9 @@ function OfflineScreen({ error, onRetry }: { error: string | null; onRetry: () =
             <div>
               <p className="text-sm font-medium">Open the app again in your browser</p>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                The daemon serves this PWA at <code className="font-mono text-[11px] text-foreground">http://127.0.0.1:8765</code>. If you
-                started it on another port, use that address.
+                Open the app at the origin you installed it from, or try{" "}
+                <code className="font-mono text-[11px] text-foreground">http://127.0.0.1:8787</code>. The daemon remembers the last port it
+                selected, so check its startup message if it picked a different one.
               </p>
             </div>
           </li>

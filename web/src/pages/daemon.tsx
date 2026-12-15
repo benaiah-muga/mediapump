@@ -81,7 +81,7 @@ export default function DaemonPage() {
                   : error || "The app is trying to reach the local service. Queued and scheduled work stays in SQLite."}
               </p>
               <p className="mt-2 font-mono text-[9.5px] uppercase tracking-[0.12em] text-muted-foreground">
-                {window.location.origin} · API v{info?.version.apiVersion ?? "—"} · UI local session
+                {window.location.origin} · API v{info?.version.apiVersion ?? "n/a"} · UI local session
               </p>
             </div>
           </div>
@@ -99,7 +99,7 @@ export default function DaemonPage() {
         <div className="grid grid-cols-2 gap-px border-t border-border/70 bg-border/60 sm:grid-cols-4">
           <Fact
             label="Version"
-            value={info?.version.version ?? "—"}
+            value={info?.version.version ?? "n/a"}
             detail={info?.version.commit ? `commit ${info.version.commit.slice(0, 8)}` : "build pending"}
           />
           <Fact
@@ -111,8 +111,8 @@ export default function DaemonPage() {
           />
           <Fact
             label="Process"
-            value={info?.pid ? `PID ${info.pid}` : "—"}
-            detail={`${info?.version.goVersion ?? "Go"} · ${info?.version.platform ?? "—"}`}
+            value={info?.pid ? `PID ${info.pid}` : "n/a"}
+            detail={`${info?.version.goVersion ?? "Go"} · ${info?.version.platform ?? "n/a"}`}
           />
           <Fact
             label="Live updates"
@@ -132,11 +132,11 @@ export default function DaemonPage() {
         <section aria-label="Daemon information">
           <SectionHeader label="Runtime" title="Where things live" />
           <div className="mt-3 divide-y divide-border/60 overflow-hidden rounded-lg border border-border/70 bg-card/50">
-            <PathRow label="Data directory" value={info?.dataDir ?? "—"} />
-            <PathRow label="Download directory" value={info?.downloadDir ?? "—"} />
-            <PathRow label="SQLite database" value={info?.databasePath ?? "—"} />
-            <PathRow label="Structured logs" value={info?.logDirectory ?? "—"} />
-            <PathRow label="API token file" value={info?.apiTokenFile ?? "—"} />
+            <PathRow label="Data directory" value={info?.dataDir ?? "n/a"} />
+            <PathRow label="Download directory" value={info?.downloadDir ?? "n/a"} />
+            <PathRow label="SQLite database" value={info?.databasePath ?? "n/a"} />
+            <PathRow label="Structured logs" value={info?.logDirectory ?? "n/a"} />
+            <PathRow label="API token file" value={info?.apiTokenFile ?? "n/a"} />
           </div>
 
           <div className="mt-6">
@@ -157,7 +157,7 @@ export default function DaemonPage() {
                   {engine?.healthy ? "Engine chain ready" : engine ? "Engine needs attention" : "Engine status loading"}
                 </span>
                 <span className="font-mono text-[9.5px] uppercase tracking-wide text-muted-foreground">
-                  yt-dlp {engine?.engine.version ?? "—"} · FFmpeg {engine?.ffmpeg.available ? "ready" : "missing"}
+                  Native engine {engine?.engine.version ?? "unknown"} · FFmpeg {engine?.ffmpeg.available ? "ready" : "missing"}
                 </span>
               </div>
             </div>
@@ -167,7 +167,7 @@ export default function DaemonPage() {
             <SectionHeader label="Setup" title="Keep the daemon running" />
             <div className="mt-3 space-y-3 rounded-lg border border-border/70 bg-card/50 p-4">
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Closing the Mediapump window doesn't stop active jobs, schedules, playlist checks, or channel monitoring — as long as the
+                Closing the Mediapump window doesn't stop active jobs, schedules, playlist checks, or channel monitoring, as long as the
                 daemon process remains running. Register it as a login service so a restart doesn't leave your queue idle.
               </p>
               <CommandLine
@@ -222,7 +222,7 @@ export default function DaemonPage() {
               <SecurityRow label="Request marker" value={String(security.csrf ?? "required")} />
               <SecurityRow label="Browser session" value={String(security.sessionCookie ?? "HttpOnly; SameSite=Strict")} />
               <SecurityRow label="API authentication" value="Bearer token or signed session" />
-              <SecurityRow label="Token location" value={info?.apiTokenFile ? "private data directory" : "—"} />
+              <SecurityRow label="Token location" value={info?.apiTokenFile ? "private data directory" : "n/a"} />
             </ul>
             <p className="text-xs leading-relaxed text-muted-foreground">
               Browser sessions use an HttpOnly, SameSite=Strict cookie. CLI tools and future remote clients can use the bearer token from{" "}
@@ -233,8 +233,8 @@ export default function DaemonPage() {
               <div>
                 <p className="text-xs font-medium">Remote headless mode</p>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  Mediapump v0.1 intentionally accepts local requests only. The versioned REST API and bearer authentication are structured
-                  so a future TLS remote mode can be added without loosening today's protections.
+                  Mediapump intentionally accepts local requests only. The versioned REST API and bearer authentication are structured so a
+                  future TLS remote mode can be added without loosening today's protections.
                 </p>
               </div>
             </div>

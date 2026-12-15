@@ -33,7 +33,7 @@ const VIDEO_FORMATS = ["mp4", "webm", "mkv"];
 const AUDIO_FORMATS = ["mp3", "m4a", "wav", "flac", "opus"];
 const AUDIO_CONTAINERS = new Set(["mp3", "m4a", "opus", "flac", "wav", "ogg", "aac"]);
 const MODES = [
-  { value: "copy", label: "Remux — no re-encode", detail: "Keep the existing codecs and only change the container." },
+  { value: "copy", label: "Remux: no re-encode", detail: "Keep the existing codecs and only change the container." },
   { value: "balanced", label: "Balanced", detail: "H.264/AAC MP4 at a sensible bitrate, or VP9/Opus WebM." },
   { value: "high", label: "High quality", detail: "Larger files with lower CRF values." },
   { value: "small", label: "Small size", detail: "Caps video at 720p and raises the CRF." },

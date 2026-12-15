@@ -49,7 +49,7 @@ export function CommandPalette({ open, onOpenChange, onOpenInstall, onOpenShortc
       const text = await navigator.clipboard.readText();
       const links = extractUrls(text);
       if (links.length === 0) {
-        toast.error("No links found in your clipboard", { description: "Copy a YouTube link or playlist first." });
+        toast.error("No links found in your clipboard", { description: "Copy a supported media link first." });
         return;
       }
       onOpenChange(false);

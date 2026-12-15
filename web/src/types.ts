@@ -147,6 +147,7 @@ export interface MediaInfo {
   id: string;
   url: string;
   webpageUrl: string;
+  platform?: string;
   title: string;
   description?: string;
   uploader: string;
@@ -457,7 +458,7 @@ export interface Settings {
     conversionFailed: boolean;
   };
   access: { mode: string; browser: string; browserProfile: string };
-  engine: { ytDlpPath: string; ffmpegPath: string; ffprobePath: string };
+  engine: { ffmpegPath: string; ffprobePath: string };
   converter: { outputDirectory: string; defaultVideoFormat: string; defaultAudioFormat: string };
   shortcuts: ShortcutBinding[];
 }
@@ -547,19 +548,6 @@ export interface ToolInfo {
   available: boolean;
   message?: string;
   error?: string;
-}
-
-export interface EngineUpdateResult {
-  result: {
-    updated: boolean;
-    before: string;
-    after: string;
-    message: string;
-    output?: string;
-    versionBefore?: string;
-    versionAfter?: string;
-  };
-  diagnostics: EngineInfoResponse["diagnostics"];
 }
 
 export interface Health {

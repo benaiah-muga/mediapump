@@ -10,7 +10,7 @@ help:
 		'  make install-web    Install PWA dependencies' \
 		'  make web            Build the PWA into internal/webui/dist' \
 		'  make build          Build the PWA and the daemon binary' \
-		'  make run            Run the daemon on 127.0.0.1:8765 and open the app' \
+		'  make run            Build and run Mediapump on an available loopback port, then open the app' \
 		'  make test           Run Go and web unit tests' \
 		'  make gates          Run every release gate (media tools + Chrome needed)' \
 		'  make fmt            Format Go and web source' \
@@ -47,7 +47,7 @@ run: build
 test: go-test web-test
 
 gates:
-	@for gate in go-quality web-quality media-pipeline browser-e2e repo-hygiene; do \
+	@for gate in go-quality web-quality media-pipeline browser-e2e port-resilience platform-extractors repo-hygiene; do \
 		node scripts/gates/$$gate.mjs || exit $$?; \
 	done
 

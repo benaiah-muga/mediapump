@@ -1,6 +1,6 @@
 # Remote access and headless operation
 
-Mediapump v0.1 is intentionally a **local-only** application. There is no supported remote mode, no "listen on all interfaces" flag, and no public deployment story. This document records why, what would change under a remote design, and the guardrails any future implementation must satisfy.
+Mediapump v0.2 is intentionally a **local-only** application. There is no supported remote mode, no "listen on all interfaces" flag, and no public deployment story. This document records why, what would change under a remote design, and the guardrails any future implementation must satisfy.
 
 ## Current guarantees
 
@@ -17,7 +17,7 @@ These are useful protections for a loopback service. They are not a complete rem
 
 Remote access changes the threat model and several product invariants:
 
-- A network attacker could reach a service that can read and write local files, run yt-dlp and FFmpeg, and fetch URLs.
+- A network attacker could reach a service that can read and write local files, run FFmpeg, and perform in-process extraction and URL fetches.
 - A stolen browser cookie or bearer token could control the daemon from anywhere.
 - The current CSRF protection relies on a fixed local request marker in addition to SameSite, not on a remote origin model.
 - Local-only status files (API token, cookie file) and local native actions may not make sense on a headless host.
@@ -36,7 +36,7 @@ If the project adds a supported `--remote` or server deployment, it should inclu
 5. **CORS policy** that defaults to deny and is configured for known origins, with no wildcard combined with credentials.
 6. **CSRF and session hardening** appropriate to the deployed origin (signed tokens, SameSite, Origin checks, secure cookies). The local-only marker should be re-evaluated rather than blindly reused.
 7. **Authorization** for file roots, library actions, downloads, conversions, settings, and API tokens. Do not expose a shared filesystem browser to unprivileged accounts without root/allowlist restrictions.
-8. **Egress controls** for yt-dlp and any URL fetching: allowlist policy or network egress rules, DNS rebinding/SSRF protections, metadata-endpoint blocking, and no arbitrary `file://`/loopback fetches unless explicitly intended.
+8. **Egress controls** for in-process extraction and any URL fetching: allowlist policy or network egress rules, DNS rebinding/SSRF protections, metadata-endpoint blocking, and no arbitrary `file://`/loopback fetches unless explicitly intended.
 9. **Operational controls:** audit logs, metrics, health/readiness endpoints, backups, data-directory permissions, memory/disk quotas, and rate limits.
 10. **Headless UX:** disable or clearly label native open/reveal, update notifications, tray/desktop behavior, and install guidance that assumes a local browser. API-only operation should still be first-class.
 11. **Recovery and migration:** documented backup/restore and migration from local-only databases; no silent exposure of an existing local library during upgrade.
@@ -49,8 +49,8 @@ The API is already versioned and bearer-token aware, which makes a future remote
 The daemon itself has no browser/display dependency. It can run on a headless machine and serve loopback API requests. The practical caveats:
 
 - The PWA still needs a browser to render; opening it from another machine is remote access and is not supported.
-- Native desktop notifications and open/reveal will be no-ops or failures depending on the host.
+- Native desktop notifications and open/reveal will be no-ops or failures depending on the host. Pass `--no-open` so first-run browser launch does not attempt to open a local browser.
 - Install/login services are per-user mechanisms (systemd user unit, LaunchAgent, Task Scheduler task). A headless Linux host should arrange user-session/linger behavior according to its systemd configuration.
-- FFmpeg and yt-dlp must be installed and discoverable by the daemon's user. Pip-installed tools under a different user's home won't be visible; configure paths explicitly.
+- FFmpeg and FFprobe must be installed and discoverable by the daemon's user. Paths can be configured in Settings → Engine or with `MEDIAPUMP_FFMPEG_PATH` / `MEDIAPUMP_FFPROBE_PATH`. The extraction engine is compiled into the daemon.
 
 For the current supported deployment, use the machine locally and keep the daemon on loopback. For general hygiene, do not put the API token in shell history, CI logs, screenshots, or shared configuration files.

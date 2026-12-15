@@ -28,6 +28,26 @@ function assertFile(relative, minBytes = 1) {
   assert(stat.isFile() && stat.size >= minBytes, `${relative} is empty or too small`);
 }
 
+const textExtensions = new Set([
+  ".md", ".go", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".json", ".yml", ".yaml", ".css", ".html", ".svg", ".txt", ".toml", ".sum", ".mod",
+]);
+const textNames = new Set(["Makefile", ".gitignore", ".editorconfig", ".gitattributes", ".nvmrc", "LICENSE"]);
+const skippedDirectories = new Set([".git", "node_modules", "screenshots", "bin", ".tmp", "playwright-report", "test-results", "coverage"]);
+
+function textFiles(dir = repoRoot, files = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (skippedDirectories.has(entry.name)) continue;
+      textFiles(path.join(dir, entry.name), files);
+    } else if (entry.isFile()) {
+      const name = entry.name;
+      const extension = path.extname(name).toLowerCase();
+      if (textExtensions.has(extension) || textNames.has(name)) files.push(path.join(dir, name));
+    }
+  }
+  return files;
+}
+
 function markdownLinks(text) {
   const links = [];
   const markdown = /!?\[[^\]]*\]\(([^)]+)\)/g;
@@ -71,7 +91,8 @@ try {
     ".github/ISSUE_TEMPLATE/bug.yml", ".github/ISSUE_TEMPLATE/feature.yml", ".github/ISSUE_TEMPLATE/config.yml",
     ".github/workflows/ci.yml", ".github/workflows/release.yml",
     "scripts/gates/go-quality.mjs", "scripts/gates/web-quality.mjs", "scripts/gates/media-pipeline.mjs",
-    "scripts/gates/browser-e2e.mjs", "scripts/gates/repo-hygiene.mjs", "scripts/gates/lib.mjs",
+    "scripts/gates/browser-e2e.mjs", "scripts/gates/port-resilience.mjs", "scripts/gates/platform-extractors.mjs",
+    "scripts/gates/repo-hygiene.mjs", "scripts/gates/lib.mjs", "AGENTS.md",
     "internal/webui/dist/index.html", "internal/webui/dist/manifest.webmanifest", "internal/webui/dist/sw.js",
   ];
   for (const file of required) assertFile(file);
@@ -83,24 +104,48 @@ try {
   assertContains("README.md", [
     "## Highlights", "## Quick start", "## Testing and release gates", "## Security", "## License",
     "docs/ARCHITECTURE.md", "docs/API.md", "docs/SETUP.md", "docs/DEVELOPMENT.md",
-    "Modern Web Guidance", "browser-native", "scripts/gates/", "Go 1.26", "MIT",
+    "Modern Web Guidance", "browser-native", "scripts/gates/", "Go 1.26", "MIT", "TikTok", "Install Mediapump", "AGENTS.md",
   ]);
   assertContains("CONTRIBUTING.md", ["Contributor Covenant", "scripts/gates", "docs/DEVELOPMENT.md", "security"]);
   assertContains("SECURITY.md", ["Report a vulnerability", "Supported version", "Security model", "Known limitations"]);
   assertContains("CODE_OF_CONDUCT.md", ["Contributor Covenant", "version 2.1", "Enforcement"]);
   assertContains("LICENSE", ["MIT License", "Permission is hereby granted"]);
-  assertContains("CHANGELOG.md", ["## [0.1.0]", "Known limitations"]);
+  assertContains("CHANGELOG.md", ["## [0.2.0]", "## [0.1.0]", "Known limitations"]);
   assertContains("docs/ARCHITECTURE.md", ["Package map", "Queue", "Smart Quality", "Security boundaries", "PWA"]);
   assertContains("docs/API.md", ["Authentication", "/api/v1", "CSRF", "Server-Sent Events", "/library", "/conversions"]);
-  assertContains("docs/SETUP.md", ["Install prerequisites", "install-service", "Install the app", "Troubleshooting", "yt-dlp"]);
+  assertContains("docs/SETUP.md", ["Install prerequisites", "Native extraction engine", "install-service", "Install the app", "Troubleshooting"]);
   assertContains("docs/REMOTE.md", ["not supported", "TLS", "What a future remote mode needs"]);
-  assertContains("docs/DEVELOPMENT.md", ["Release gates", "local fixtures", "Adding an API endpoint", "Migrations"]);
-  for (const doc of ["README.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md", "GATES.md"]) {
+  assertContains("docs/DEVELOPMENT.md", ["Release gates", "Native engine map", "local fixtures", "Adding an API endpoint", "Migrations"]);
+  for (const doc of ["README.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md", "GATES.md", "AGENTS.md"]) {
     assert(!/INSERT CONTACT METHOD|\[TODO\]|TBD\b/.test(read(doc)), `${doc} still contains a placeholder`);
   }
+  assertContains("AGENTS.md", [
+    "Modern Web Guidance", "modern-web-guidance", "independent reviewer agent", "U+2014", "127.0.0.1:8787",
+    "--auto-port", "first-run-opened", "installed service units always pass `--no-open`",
+  ]);
   console.log("documentation content checks passed");
+  const emDash = String.fromCharCode(0x2014);
+  const emDashOffenders = [];
+  for (const file of textFiles()) {
+    const relative = path.relative(repoRoot, file);
+    const content = fs.readFileSync(file, "utf8");
+    if (content.includes(emDash)) emDashOffenders.push(relative);
+  }
+  assert(emDashOffenders.length === 0, `em dashes are prohibited; found in:\n${emDashOffenders.join("\n")}`);
+  console.log("no em dashes in repository text");
 
-  const markdownFiles = ["README.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md", "CHANGELOG.md", "GATES.md", "docs/ARCHITECTURE.md", "docs/API.md", "docs/SETUP.md", "docs/DEVELOPMENT.md", "docs/REMOTE.md"];
+  const forbiddenNames = [["yt", "dlp"].join("-"), ["youtube", "dl"].join("-"), ["yt", "dlp"].join("")];
+  const extractorOffenders = [];
+  for (const file of textFiles()) {
+    const relative = path.relative(repoRoot, file);
+    if (relative === "AGENTS.md") continue;
+    const content = fs.readFileSync(file, "utf8").toLowerCase();
+    if (forbiddenNames.some((name) => content.includes(name))) extractorOffenders.push(relative);
+  }
+  assert(extractorOffenders.length === 0, `external extractor references remain in repository text:\n${extractorOffenders.join("\n")}`);
+  console.log("no external extractor references outside AGENTS.md");
+
+  const markdownFiles = ["README.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "SECURITY.md", "CHANGELOG.md", "GATES.md", "AGENTS.md", "docs/ARCHITECTURE.md", "docs/API.md", "docs/SETUP.md", "docs/DEVELOPMENT.md", "docs/REMOTE.md"];
   checkMarkdownLinks(markdownFiles);
   console.log("relative documentation links resolve");
 
@@ -124,13 +169,22 @@ try {
     ["G3", "scripts/gates/media-pipeline.mjs", "media pipeline gate passed"],
     ["G4", "scripts/gates/browser-e2e.mjs", "browser e2e gate passed"],
     ["G5", "scripts/gates/repo-hygiene.mjs", "repo hygiene gate passed"],
+    ["G6", "scripts/gates/port-resilience.mjs", "port resilience gate passed"],
+    ["G7", "scripts/gates/platform-extractors.mjs", "platform extractor gate passed"],
   ];
   for (const [id, script, phrase] of gateScripts) {
     assert(gatesText.includes(`${id}:`), `GATES.md is missing ${id}`);
     assert(gatesText.includes(script), `GATES.md does not reference ${script}`);
     assert(read(script).includes(phrase), `${script} does not print its expected success phrase`);
   }
-  assert(read(".github/workflows/ci.yml").includes("scripts/gates/"), "CI workflow should invoke the release gates");
+  const ciText = read(".github/workflows/ci.yml");
+  for (const [, script] of gateScripts) {
+    assert(ciText.includes(script), `CI workflow does not run ${script}`);
+  }
+  assert(gatesText.includes("G8:"), "GATES.md is missing G8");
+  assert(!/EVIDENCE:\s*pending/i.test(gatesText), "GATES.md still has pending evidence");
+  assert(!/- \[ \] G[1-8]:/.test(gatesText), "GATES.md still has unchecked gates");
+  assert(gatesText.includes("## Manual live smoke checks"), "GATES.md must record manual live smoke checks separately from the gates");
   assert(/tags:\s*[\s\S]*- "v\*"/.test(read(".github/workflows/release.yml")), "release workflow should trigger on v* tags");
   console.log("release gate metadata consistent");
 
@@ -159,6 +213,8 @@ try {
     assert(packageJson.scripts[script], `web/package.json is missing the "${script}" script`);
   }
   assert(read("web/pnpm-workspace.yaml").includes("allowBuilds:"), "pnpm-workspace must record approved build scripts");
+  assert(JSON.parse(read("web/package.json")).version === "0.2.0", "web/package.json version should be 0.2.0");
+  assert(/Version\s*=\s*"0\.2\.0"/.test(read("internal/version/version.go")), "internal/version/version.go should be 0.2.0");
   assert(read(".gitignore").includes("web/node_modules/") && read(".gitignore").includes(".tmp/") && read(".gitignore").includes("secrets.json"), ".gitignore must exclude local tooling and secrets");
   console.log("repository hygiene gate passed");
 } catch (error) {

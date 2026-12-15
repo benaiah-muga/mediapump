@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { codecMatches, estimateForQuality, formatLabel, formatSize, isStoryboard, recommendSmart, shortCodec } from "@/lib/smart";
+import {
+  codecMatches,
+  estimateForQuality,
+  formatEffectiveHeight,
+  formatLabel,
+  formatSize,
+  isStoryboard,
+  recommendSmart,
+  shortCodec,
+} from "@/lib/smart";
 import type { Format, SmartRule } from "@/types";
 
 const MB = 1024 * 1024;
@@ -72,6 +81,7 @@ describe("format descriptions", () => {
     expect(shortCodec("vp09.00.10.08")).toBe("VP9");
     expect(shortCodec("av01.0.04M.08")).toBe("AV1");
     expect(shortCodec("mp4a.40.2")).toBe("AAC");
+    expect(shortCodec("h265_hvc1")).toBe("H.265");
     expect(shortCodec("none")).toBe("");
     expect(shortCodec(undefined)).toBe("");
     expect(codecMatches("avc1.64001F", "h264")).toBe(true);
@@ -79,6 +89,9 @@ describe("format descriptions", () => {
     expect(codecMatches("anything", "any")).toBe(true);
     expect(formatLabel(formats[2])).toBe("1080p · MP4 · H.264");
     expect(formatLabel(formats[0])).toBe("M4A · AAC");
+    const portrait: Format = { id: "vertical", ext: "mp4", width: 576, height: 1024, hasVideo: true, hasAudio: true };
+    expect(formatEffectiveHeight(portrait)).toBe(576);
+    expect(formatLabel(portrait)).toBe("576p · MP4");
   });
 
   it("recognizes storyboards and sizes", () => {
@@ -135,6 +148,40 @@ describe("recommendSmart", () => {
     const onlyStoryboard: Format[] = [{ id: "sb0", ext: "mhtml", note: "storyboard", hasVideo: true, hasAudio: false, height: 2160 }];
     expect(recommendSmart(onlyStoryboard, rule({ maxHeight: 0, maxFilesizeMB: 0 }))).toBeNull();
   });
+
+  it("uses the short side of portrait video for the height limit", () => {
+    const portrait: Format[] = [
+      {
+        id: "v576",
+        ext: "mp4",
+        container: "mp4",
+        videoCodec: "avc1.64001F",
+        audioCodec: "mp4a.40.2",
+        width: 576,
+        height: 1024,
+        hasVideo: true,
+        hasAudio: true,
+        totalBitrate: 1500,
+        filesize: 5 * MB,
+      },
+      {
+        id: "v1080",
+        ext: "mp4",
+        container: "mp4",
+        videoCodec: "avc1.640028",
+        audioCodec: "mp4a.40.2",
+        width: 1080,
+        height: 1920,
+        hasVideo: true,
+        hasAudio: true,
+        totalBitrate: 3000,
+        filesize: 10 * MB,
+      },
+    ];
+    const pick = recommendSmart(portrait, rule({ maxHeight: 720, maxFilesizeMB: 100 }));
+    expect(pick?.formatId).toBe("v576");
+    expect(pick?.height).toBe(576);
+  });
 });
 
 describe("estimateForQuality", () => {
@@ -145,5 +192,10 @@ describe("estimateForQuality", () => {
     expect(estimate.size).toBe(95 * MB);
     expect(estimateForQuality(formats, "best").count).toBe(3);
     expect(estimateForQuality([], "best").count).toBe(0);
+
+    const fallback = estimateForQuality(formats, 360);
+    expect(fallback.count).toBe(3);
+    expect(fallback.label).toContain("Above 360p cap");
+    expect(fallback.size).toBe(50 * MB);
   });
 });

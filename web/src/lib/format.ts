@@ -38,7 +38,7 @@ export function formatLongDuration(totalSeconds: number | undefined | null): str
 
 export function formatEta(totalSeconds: number | undefined | null): string {
   const secs = Math.max(0, Math.floor(Number(totalSeconds ?? 0)));
-  if (!Number.isFinite(secs) || secs <= 0) return "—";
+  if (!Number.isFinite(secs) || secs <= 0) return "n/a";
   if (secs < 60) return `${secs}s`;
   const minutes = Math.floor(secs / 60);
   if (minutes < 60) return `${minutes}m ${secs % 60}s`;
@@ -49,14 +49,14 @@ export function formatDate(
   value: string | undefined | null,
   options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" },
 ): string {
-  if (!value) return "—";
+  if (!value) return "n/a";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat(undefined, options).format(date);
 }
 
 export function formatDateTime(value: string | undefined | null): string {
-  if (!value) return "—";
+  if (!value) return "n/a";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
@@ -99,6 +99,8 @@ export function platformName(url: string): string {
   try {
     const host = new URL(url).hostname.replace(/^www\./, "");
     if (host === "youtu.be" || host.endsWith("youtube.com")) return "YouTube";
+    if (host === "tiktok.com" || host.endsWith(".tiktok.com")) return "TikTok";
+    if (host === "instagram.com" || host.endsWith(".instagram.com") || host === "instagr.am") return "Instagram";
     return host;
   } catch {
     return "Media";

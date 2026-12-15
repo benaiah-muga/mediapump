@@ -7,13 +7,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/benaiah/mediapump/internal/access"
-	"github.com/benaiah/mediapump/internal/engine"
-	"github.com/benaiah/mediapump/internal/events"
-	"github.com/benaiah/mediapump/internal/library"
-	"github.com/benaiah/mediapump/internal/model"
-	"github.com/benaiah/mediapump/internal/notify"
-	"github.com/benaiah/mediapump/internal/store"
+	"github.com/benaiah-muga/mediapump/internal/access"
+	"github.com/benaiah-muga/mediapump/internal/engine"
+	"github.com/benaiah-muga/mediapump/internal/events"
+	"github.com/benaiah-muga/mediapump/internal/library"
+	"github.com/benaiah-muga/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/notify"
+	"github.com/benaiah-muga/mediapump/internal/store"
 )
 
 var (

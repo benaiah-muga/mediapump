@@ -1,1 +1,0 @@
-import{c as o}from"./index-DlLN3tgZ.js";const e=[["rect",{x:"14",y:"4",width:"4",height:"16",rx:"1",key:"zuxfzm"}],["rect",{x:"6",y:"4",width:"4",height:"16",rx:"1",key:"1okwgv"}]],a=o("pause",e);const t=[["polygon",{points:"6 3 20 12 6 21 6 3",key:"1oa8hb"}]],s=o("play",t);export{s as P,a};

@@ -14,6 +14,7 @@ export interface SmartRecommendation {
 
 export function shortCodec(codec?: string): string {
   const c = (codec ?? "").toLowerCase();
+  if (c.includes("h265") || c.includes("hevc")) return "H.265";
   if (c.startsWith("avc1") || c.includes("h264")) return "H.264";
   if (c.startsWith("vp9") || c.startsWith("vp09")) return "VP9";
   if (c.startsWith("vp8")) return "VP8";
@@ -25,9 +26,17 @@ export function shortCodec(codec?: string): string {
   return codec ?? "";
 }
 
+export function formatEffectiveHeight(format: Format): number {
+  const height = format.height ?? 0;
+  const width = format.width ?? 0;
+  if (height > 0 && width > 0) return Math.min(height, width);
+  return height || width;
+}
+
 export function formatLabel(format: Format): string {
   const parts: string[] = [];
-  if (format.height) parts.push(`${format.height}p`);
+  const height = formatEffectiveHeight(format);
+  if (height) parts.push(`${height}p`);
   if (format.ext) parts.push(format.ext.toUpperCase());
   const v = shortCodec(format.videoCodec);
   const a = shortCodec(format.audioCodec);
@@ -79,7 +88,7 @@ export function recommendSmart(formats: Format[] | undefined, rule: SmartRule | 
       const size = formatSize(f);
       candidates.push({
         formatId: f.id,
-        height: f.height ?? 0,
+        height: formatEffectiveHeight(f),
         fps: f.fps ?? 0,
         bitrate: f.totalBitrate ?? 0,
         size,
@@ -105,7 +114,7 @@ export function recommendSmart(formats: Format[] | undefined, rule: SmartRule | 
       const size = videoSize !== undefined && audioSize !== undefined ? videoSize + audioSize : undefined;
       candidates.push({
         formatId: f.id,
-        height: f.height ?? 0,
+        height: formatEffectiveHeight(f),
         fps: f.fps ?? 0,
         bitrate: f.totalBitrate ?? 0,
         size,
@@ -182,15 +191,28 @@ export function estimateForQuality(
 ): { size?: number; label: string; count: number } {
   if (!formats) return { count: 0, label: "No formats" };
   const maxHeight = height === "best" ? Infinity : height || Infinity;
-  const videos = formats.filter((f) => f.hasVideo && !isStoryboard(f) && (f.height ?? 0) <= maxHeight);
+  const allVideos = formats.filter((f) => f.hasVideo && !isStoryboard(f));
+  const underCap = allVideos.filter((f) => formatEffectiveHeight(f) <= maxHeight);
+  const aboveCap = maxHeight !== Infinity && allVideos.length > 0 && underCap.length === 0;
+  const videos = underCap.length > 0 ? underCap : allVideos;
   if (videos.length === 0) return { count: 0, label: "No matching format" };
-  const best = [...videos].sort((a, b) => (b.height ?? 0) - (a.height ?? 0) || (b.fps ?? 0) - (a.fps ?? 0))[0];
+  const best = [...videos].sort((a, b) => {
+    const ah = formatEffectiveHeight(a);
+    const bh = formatEffectiveHeight(b);
+    if (aboveCap) {
+      if (ah !== bh) return ah - bh;
+      if ((a.fps ?? 0) !== (b.fps ?? 0)) return (b.fps ?? 0) - (a.fps ?? 0);
+      return (b.totalBitrate ?? 0) - (a.totalBitrate ?? 0);
+    }
+    if (ah !== bh) return bh - ah;
+    return (b.fps ?? 0) - (a.fps ?? 0);
+  })[0];
   let size = formatSize(best);
   if (!best.hasAudio) {
     const audio = [...formats].filter((f) => f.hasAudio && !f.hasVideo).sort((a, b) => (b.audioBitrate ?? 0) - (a.audioBitrate ?? 0))[0];
     const audioSize = audio ? formatSize(audio) : undefined;
     size = size !== undefined && audioSize !== undefined ? size + audioSize : undefined;
   }
-  const label = height === "best" ? "Best available" : `${maxHeight}p`;
+  const label = height === "best" ? "Best available" : aboveCap ? `Above ${maxHeight}p cap` : `${maxHeight}p`;
   return { size, label: `${label} · ${size ? `~${formatBytes(size)}` : "size unknown"}`, count: videos.length };
 }

@@ -271,7 +271,7 @@ export default function LibraryPage() {
       <PageHeader
         eyebrow="Collection"
         title="Media library"
-        description="Your local files — searchable, taggable, playable, and organized. Nothing here lives in a cloud account."
+        description="Your local files: searchable, taggable, playable, and organized. Nothing here lives in a cloud account."
         actions={
           <>
             <Button variant="outline" onClick={() => setCollectionDialogOpen(true)} disabled={busy !== null}>

@@ -1,6 +1,6 @@
 package config
 
-import "github.com/benaiah/mediapump/internal/model"
+import "github.com/benaiah-muga/mediapump/internal/model"
 
 // BuiltinProfile pairs a stable ID with the shipped preset configuration.
 type BuiltinProfile struct {

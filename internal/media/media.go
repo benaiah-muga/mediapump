@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/benaiah/mediapump/internal/engine"
+	"github.com/benaiah-muga/mediapump/internal/engine"
 )
 
 type SubtitleStream struct {
@@ -66,7 +66,7 @@ type ffprobeJSON struct {
 
 // Probe extracts technical metadata. A missing/absent FFprobe is reported as an error.
 func Probe(ctx context.Context, ffprobePath, filePath string) (ProbeResult, error) {
-	bin := engine.ResolveTool(ffprobePath, "ffprobe", false)
+	bin := engine.ResolveTool(ffprobePath, "ffprobe")
 	if bin == "" {
 		return ProbeResult{}, errors.New("ffprobe was not found")
 	}
@@ -244,7 +244,7 @@ func Fingerprint(path string) (string, error) {
 
 // GenerateVideoThumbnail uses FFmpeg to capture a frame as a 640px-ish JPEG.
 func GenerateVideoThumbnail(ctx context.Context, ffmpegPath, input, output string, duration float64) error {
-	bin := engine.ResolveTool(ffmpegPath, "ffmpeg", false)
+	bin := engine.ResolveTool(ffmpegPath, "ffmpeg")
 	if bin == "" {
 		return errors.New("ffmpeg was not found")
 	}

@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/benaiah/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/model"
 )
 
 const jobColumns = `id, url, video_id, type, title, uploader, thumbnail, duration, playlist_id, playlist_title,

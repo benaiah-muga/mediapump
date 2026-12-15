@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/benaiah/mediapump/internal/model"
-	"github.com/benaiah/mediapump/internal/store"
+	"github.com/benaiah-muga/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/store"
 )
 
 var validJobStatuses = map[string]bool{

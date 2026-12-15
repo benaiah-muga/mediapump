@@ -9,11 +9,19 @@ import (
 )
 
 // Install registers a per-user scheduled task that starts the daemon at login.
-func Install(binary, dataDir, addr string) (string, error) {
+func Install(binary, dataDir, addr string, autoPort bool) (string, error) {
 	if _, err := exec.LookPath("schtasks"); err != nil {
 		return "", fmt.Errorf("schtasks isn't available. Create a shortcut to `%s serve --data-dir %q` in your Startup folder instead", binary, dataDir)
 	}
-	tr := fmt.Sprintf(`"%s" serve --addr %s --data-dir "%s"`, binary, addr, dataDir)
+	parts := []string{fmt.Sprintf(`"%s"`, binary), "serve", "--data-dir", fmt.Sprintf(`"%s"`, dataDir)}
+	if addr != "" {
+		parts = append(parts, "--addr", addr)
+	}
+	if autoPort {
+		parts = append(parts, "--auto-port")
+	}
+	parts = append(parts, "--no-open")
+	tr := strings.Join(parts, " ")
 	cmd := exec.Command("schtasks", "/Create", "/TN", "Mediapump", "/TR", tr, "/SC", "ONLOGON", "/F")
 	out, err := cmd.CombinedOutput()
 	if err != nil {

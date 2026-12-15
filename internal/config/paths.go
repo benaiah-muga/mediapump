@@ -19,6 +19,8 @@ type Paths struct {
 	TempDir      string
 	SecretsFile  string
 	CookieFile   string
+	PortFile     string
+	OpenedFile   string
 	ServiceName  string
 }
 
@@ -84,6 +86,8 @@ func ResolvePaths(dataDir, downloadDir string) (Paths, error) {
 		TempDir:      filepath.Join(absData, "tmp"),
 		SecretsFile:  filepath.Join(absData, "secrets.json"),
 		CookieFile:   filepath.Join(absData, "cookies.txt"),
+		PortFile:     filepath.Join(absData, "port"),
+		OpenedFile:   filepath.Join(absData, "first-run-opened"),
 		ServiceName:  "mediapump",
 	}
 	for _, dir := range []string{p.DataDir, p.LogDir, p.ThumbnailDir, p.CacheDir, p.TempDir, absDownloads} {

@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/benaiah/mediapump/internal/access"
-	"github.com/benaiah/mediapump/internal/engine"
-	"github.com/benaiah/mediapump/internal/model"
-	"github.com/benaiah/mediapump/internal/organizer"
-	"github.com/benaiah/mediapump/internal/selector"
-	"github.com/benaiah/mediapump/internal/store"
+	"github.com/benaiah-muga/mediapump/internal/access"
+	"github.com/benaiah-muga/mediapump/internal/engine"
+	"github.com/benaiah-muga/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/organizer"
+	"github.com/benaiah-muga/mediapump/internal/selector"
+	"github.com/benaiah-muga/mediapump/internal/store"
 )
 
 // runJob executes one attempt. The job's status is guarded at every transition
@@ -40,26 +40,25 @@ func (m *Manager) runJob(ctx context.Context, job model.Job, active *activeJob) 
 	job.Attempts = attempts
 	m.publishJob(job.ID)
 
-	cookieArgs, err := m.access.Args(settings.Access)
+	cookies, err := m.access.Cookies(settings.Access)
 	if err != nil {
 		m.handleFailure(job, active, access.Failure{
-			Code: "cookie_file_missing", Message: "Cookie file mode is selected, but no cookie file has been uploaded.",
-			Recommendation: "Upload a Netscape cookies.txt file in Settings → Access, or switch cookie access off.", NeedsAttention: true,
+			Code: "cookie_source_error", Message: "Mediapump couldn't read the selected cookie source.",
+			Recommendation: "Open Settings -> Access to upload a Netscape cookies.txt file, choose another browser or profile, or turn cookies off.",
+			Detail:         err.Error(), NeedsAttention: true,
 		})
 		return
 	}
-	paths := engine.ToolPaths{
-		YtDlp: settings.Engine.YtDlpPath, FFmpeg: settings.Engine.FFmpegPath, FFprobe: settings.Engine.FFprobePath,
-	}
+	paths := engine.ToolPaths{FFmpeg: settings.Engine.FFmpegPath, FFprobe: settings.Engine.FFprobePath}
 	req := job.Request
 	needAnalyze := job.Title == "" || (req.Quality == "smart" && req.FormatID == "" && req.Smart != nil && req.Smart.Enabled && !req.AudioOnly)
 	if needAnalyze {
-		info, aerr := m.provider.Analyze(ctx, job.URL, engine.AnalyzeOptions{Flat: false, Cookies: cookieArgs, Paths: paths})
+		info, aerr := m.provider.Analyze(ctx, job.URL, engine.AnalyzeOptions{Flat: false, Cookies: cookies, Paths: paths})
 		if aerr != nil {
 			if active.getReason() != "" || ctx.Err() != nil {
 				return
 			}
-			m.handleAttemptError(job, active, "yt-dlp", aerr)
+			m.handleAttemptError(job, active, "engine", aerr, nil)
 			return
 		}
 		if active.getReason() != "" || ctx.Err() != nil {
@@ -124,7 +123,6 @@ func (m *Manager) runJob(ctx context.Context, job model.Job, active *activeJob) 
 	if ctx.Err() != nil || active.getReason() != "" {
 		return
 	}
-	build := selector.Build(req)
 	organization := req.Organization
 	if len(organization) == 0 {
 		organization = settings.Downloads.Organization
@@ -165,8 +163,13 @@ func (m *Manager) runJob(ctx context.Context, job model.Job, active *activeJob) 
 
 	rate := settings.Bandwidth.RateAt(time.Now())
 	spec := engine.DownloadSpec{
-		URL: job.URL, OutputDir: outDir, OutputTemplate: template, SelectorArgs: build.PostArgs,
-		Cookies: cookieArgs, Paths: paths, LimitRateKbps: rate,
+		JobID: job.ID, URL: job.URL, OutputDir: outDir, OutputTemplate: template, Request: req,
+		Cookies: cookies, Paths: paths, LimitRateKbps: rate,
+	}
+	cleanupPartials := func() {
+		if err := engine.CleanupPartialFiles(outDir, job.ID, job.URL); err != nil {
+			m.log.Warn("remove partial download files", "job", job.ID, "err", err)
+		}
 	}
 	processingSet := false
 	var lastWrite time.Time
@@ -225,19 +228,25 @@ func (m *Manager) runJob(ctx context.Context, job model.Job, active *activeJob) 
 		if active.getReason() != "" || ctx.Err() != nil {
 			return
 		}
-		m.handleAttemptError(job, active, "yt-dlp", derr)
+		m.handleAttemptError(job, active, "engine", derr, cleanupPartials)
 		return
 	}
+	discardResult := func() {
+		removeDownloadResult(outDir, result)
+	}
 	if active.getReason() != "" || ctx.Err() != nil {
+		discardResult()
 		return
 	}
 	if !processingSet {
 		moved, err = m.store.TransitionJobStatus(job.ID, []string{"analyzing", "downloading", "processing"}, model.JobProcessing, "Processing", false)
 		if err != nil {
 			m.log.Error("transition job to processing", "job", job.ID, "err", err)
+			discardResult()
 			return
 		}
 		if !moved {
+			discardResult()
 			return
 		}
 		m.publishJob(job.ID)
@@ -250,6 +259,7 @@ func (m *Manager) runJob(ctx context.Context, job model.Job, active *activeJob) 
 		return
 	}
 	if active.getReason() != "" || ctx.Err() != nil {
+		discardResult()
 		return
 	}
 	var fileID string
@@ -296,7 +306,17 @@ func (m *Manager) runJob(ctx context.Context, job model.Job, active *activeJob) 
 	}
 }
 
-func (m *Manager) handleAttemptError(job model.Job, active *activeJob, tool string, err error) {
+func removeDownloadResult(outDir string, result engine.DownloadResult) {
+	paths := []string{result.FilePath, result.ThumbnailPath, result.InfoJSONPath, result.DescriptionPath}
+	paths = append(paths, result.SubtitlePaths...)
+	for _, path := range paths {
+		if path != "" && organizer.Within(outDir, path, false) {
+			_ = os.Remove(path)
+		}
+	}
+}
+
+func (m *Manager) handleAttemptError(job model.Job, active *activeJob, tool string, err error, cleanup func()) {
 	if active.getReason() != "" {
 		return
 	}
@@ -304,10 +324,14 @@ func (m *Manager) handleAttemptError(job model.Job, active *activeJob, tool stri
 		return
 	}
 	failure := m.access.Classify(tool, err.Error())
-	m.handleFailure(job, active, failure)
+	m.handleFailureWithCleanup(job, active, failure, cleanup)
 }
 
 func (m *Manager) handleFailure(job model.Job, active *activeJob, failure access.Failure) {
+	m.handleFailureWithCleanup(job, active, failure, nil)
+}
+
+func (m *Manager) handleFailureWithCleanup(job model.Job, active *activeJob, failure access.Failure, onTerminal func()) {
 	if active.getReason() != "" {
 		return
 	}
@@ -336,6 +360,9 @@ func (m *Manager) handleFailure(job model.Job, active *activeJob, failure access
 	}
 	if !ok {
 		return
+	}
+	if onTerminal != nil {
+		onTerminal()
 	}
 	m.publishJob(job.ID)
 	if m.notify != nil {

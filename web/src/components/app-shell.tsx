@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError, api } from "@/api";
 import { BrandLockup } from "@/components/brand";
+import { InstallInvite } from "@/components/install-invite";
 import { Sidebar, SidebarNav } from "@/components/sidebar";
 import { Topbar } from "@/components/topbar";
 import { Button } from "@/components/ui/button";
@@ -190,6 +191,7 @@ export function AppShell() {
 
             <main id="main-content" tabIndex={-1} className="flex-1 outline-none">
               <div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+                <InstallInvite onInstall={() => setInstallOpen(true)} />
                 {status === "reconnecting" && (
                   <div
                     role="status"
@@ -236,7 +238,7 @@ export function AppShell() {
               <SidebarNav activeCount={activeCount} onNavigate={() => setMobileNavOpen(false)} />
               <div className="border-t border-border/70 p-4">
                 <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
-                  {status === "online" ? "Daemon online" : "Reconnecting to daemon"} · v{health?.version.version ?? "0.1.0"}
+                  {status === "online" ? "Daemon online" : "Reconnecting to daemon"} · v{health?.version.version ?? "0.2.0"}
                 </p>
               </div>
             </DialogContent>

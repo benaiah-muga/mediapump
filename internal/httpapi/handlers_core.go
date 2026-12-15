@@ -12,15 +12,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/benaiah/mediapump/internal/access"
-	"github.com/benaiah/mediapump/internal/catalog"
-	"github.com/benaiah/mediapump/internal/config"
-	"github.com/benaiah/mediapump/internal/engine"
-	"github.com/benaiah/mediapump/internal/imageproxy"
-	"github.com/benaiah/mediapump/internal/model"
-	"github.com/benaiah/mediapump/internal/security"
-	"github.com/benaiah/mediapump/internal/store"
-	"github.com/benaiah/mediapump/internal/version"
+	"github.com/benaiah-muga/mediapump/internal/access"
+	"github.com/benaiah-muga/mediapump/internal/catalog"
+	"github.com/benaiah-muga/mediapump/internal/config"
+	"github.com/benaiah-muga/mediapump/internal/engine"
+	"github.com/benaiah-muga/mediapump/internal/imageproxy"
+	"github.com/benaiah-muga/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/security"
+	"github.com/benaiah-muga/mediapump/internal/store"
+	"github.com/benaiah-muga/mediapump/internal/version"
 )
 
 func (a *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -126,7 +126,7 @@ func (a *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	diagnostics := a.provider.Diagnostics(r.Context(), engine.ToolPaths{
-		YtDlp: settings.Engine.YtDlpPath, FFmpeg: settings.Engine.FFmpegPath, FFprobe: settings.Engine.FFprobePath,
+		FFmpeg: settings.Engine.FFmpegPath, FFprobe: settings.Engine.FFprobePath,
 	})
 	counts, _ := a.store.JobStatusCounts()
 	storage, _ := a.store.StorageBreakdown()
@@ -541,7 +541,7 @@ func (a *Server) handleConfigImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if envelope.Format != "mediapump.config/v1" {
-		writeError(w, http.StatusBadRequest, "invalid_config", "Unsupported configuration format. Export a fresh config from Mediapump v0.1 or later.")
+		writeError(w, http.StatusBadRequest, "invalid_config", "Unsupported configuration format. Export a fresh config from this version of Mediapump.")
 		return
 	}
 	current, err := a.store.GetSettings()
@@ -660,7 +660,7 @@ func (a *Server) handleImageProxy(w http.ResponseWriter, r *http.Request) {
 	data, contentType, err := a.images.Fetch(r.Context(), raw)
 	if err != nil {
 		if errors.Is(err, imageproxy.ErrNotAllowed) {
-			writeError(w, http.StatusBadRequest, "invalid_image_url", "Only YouTube thumbnail and avatar hosts are allowed.")
+			writeError(w, http.StatusBadRequest, "invalid_image_url", "Only supported platform thumbnail and avatar hosts are allowed.")
 			return
 		}
 		writeError(w, http.StatusBadGateway, "image_unavailable", "The thumbnail couldn't be loaded.")

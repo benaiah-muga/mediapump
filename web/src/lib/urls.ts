@@ -3,7 +3,10 @@
  * newlines, spaces, commas, or pasted inside a message.
  */
 export function extractUrls(input: string): string[] {
-  const matches = input.match(/(?:https?:\/\/|www\.|(?:www\.)?(?:youtube\.com|youtu\.be|music\.youtube\.com)\/)[^\s<>"',]+/gi) ?? [];
+  const matches =
+    input.match(
+      /(?:https?:\/\/|www\.|(?:www\.)?(?:youtube\.com|youtu\.be|music\.youtube\.com|tiktok\.com|vm\.tiktok\.com|vt\.tiktok\.com|instagram\.com|instagr\.am)\/)[^\s<>"',]+/gi,
+    ) ?? [];
   const seen = new Set<string>();
   const urls: string[] = [];
   for (let token of matches) {

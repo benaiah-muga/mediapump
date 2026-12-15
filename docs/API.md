@@ -1,6 +1,6 @@
 # HTTP API
 
-Base URL: `http://127.0.0.1:8765/api/v1`
+Base URL: `http://127.0.0.1:8787/api/v1` (or the loopback port printed at startup and saved in the data directory)
 
 The API is versioned in the path. The daemon reports the API version in `/api/v1/health` and rejects incompatible browser clients rather than guessing.
 
@@ -18,7 +18,7 @@ The API is versioned in the path. The daemon reports the API version in `/api/v1
 ```bash
 curl -c cookies.txt \
   -H 'X-Mediapump-CSRF: 1' \
-  -X POST http://127.0.0.1:8765/api/v1/auth/session
+  -X POST http://127.0.0.1:8787/api/v1/auth/session
 ```
 
 The daemon sets a signed `mp_session` cookie with `HttpOnly`, `SameSite=Strict`, `Path=/`, and `Secure` when the request arrives over TLS. The cookie lifetime is 30 days. The daemon owns the signing key in `secrets.json`; it is regenerated only if the private secrets file is recreated.
@@ -31,7 +31,7 @@ CLI/script clients can avoid cookies:
 
 ```bash
 TOKEN="$(./bin/mediapumpd token --data-dir "$HOME/.local/share/mediapump")"
-curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8765/api/v1/settings
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/api/v1/settings
 ```
 
 - The token is 64 hex characters, stored with owner-only permissions in the data directory.
@@ -51,7 +51,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8765/api/v1/settings
 | Token comparison | Bearer auth | `401 unauthorized` |
 | JSON size limits | API handlers | `400` with `invalid_json` or endpoint-specific error |
 
-Do not expose the loopback port through a reverse proxy, tunnel, or port-forward. Remote mode is not enabled in v0.1; see [REMOTE.md](REMOTE.md).
+Do not expose the loopback port through a reverse proxy, tunnel, or port-forward. Remote mode is not enabled in v0.2; see [REMOTE.md](REMOTE.md).
 
 ## Error format
 
@@ -72,10 +72,10 @@ Errors use one shape:
 - `code` is stable for UI branching.
 - `message` is safe to show to a user.
 - `recommendation` is optional next-step guidance.
-- `detail` is optional technical detail (for example, a bounded raw yt-dlp/FFmpeg excerpt).
+- `detail` is optional technical detail (for example, a bounded native-engine or FFmpeg excerpt).
 - `retryable` is present for failure classifications and download failures.
 
-Common codes: `unauthorized`, `csrf_failed`, `invalid_host`, `invalid_origin`, `validation_error`, `invalid_json`, `not_found`, `conflict`, `invalid_state`, `builtin_profile`, `already_saved`, `invalid_cookie_file`, `cancelled`, `network`, `bot_check`, `drm`, `format_unavailable`, `storage_full`, `engine_missing`, `processing_failed`, and `internal_error`.
+Common codes: `unauthorized`, `csrf_failed`, `invalid_host`, `invalid_origin`, `validation_error`, `invalid_json`, `not_found`, `conflict`, `invalid_state`, `builtin_profile`, `already_saved`, `invalid_cookie_file`, `cancelled`, `network`, `bot_check`, `drm`, `format_unavailable`, `sidecar_unavailable`, `storage_full`, `engine_missing`, `processing_failed`, and `internal_error`.
 
 ## Discovery and health
 
@@ -85,9 +85,8 @@ Common codes: `unauthorized`, `csrf_failed`, `invalid_host`, `invalid_origin`, `
 | `POST` | `/auth/session` | No; CSRF marker required | Create/renew the browser session cookie. |
 | `GET` | `/daemon` | Yes | Version, PID, uptime, directories, token file path, queue stats, access status, security flags, service hint. Never returns secrets. |
 | `GET` | `/diagnostics` | Yes | Sanitized diagnostics summary for support. |
-| `GET` | `/engine/status` | Yes | yt-dlp/FFmpeg/FFprobe details, provider, access status, requirements. |
-| `POST` | `/engine/check` | Yes | Re-run tool diagnostics. |
-| `POST` | `/engine/update` | Yes | Attempt a yt-dlp update (may report it needs an external package manager update). |
+| `GET` | `/engine/status` | Yes | Native engine, FFmpeg, and FFprobe details, provider, access status, and requirements. |
+| `POST` | `/engine/check` | Yes | Re-run engine, FFmpeg, and FFprobe diagnostics. |
 | `GET` | `/events` | Yes | Server-Sent Events stream. |
 
 ### `/health` example
@@ -99,7 +98,7 @@ Common codes: `unauthorized`, `csrf_failed`, `invalid_host`, `invalid_origin`, `
   "uptimeSeconds": 42,
   "version": {
     "name": "Mediapump",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "commit": "dev",
     "buildDate": "unknown",
     "apiVersion": 1,
@@ -138,7 +137,7 @@ Clients should treat payloads as invalidation hints. For example, `job.updated` 
 
 Cookie files are never returned to the browser. `/settings` and `/access` expose only presence, size, mode, browser/profile selection, and a safe message.
 
-Validation rules are enforced server-side and surfaced as `400 validation_error`. Examples: concurrency 1–16, retries 0–10, retry delay 1–300 seconds, organization tokens from the allowlist, at least one folder token, filename template ending in `.%(ext)s` without path separators, valid rate windows/days/clock values, valid browser/cookie mode, valid profile IDs, valid command paths, relative converter output directory, and valid shortcut syntax.
+Validation rules are enforced server-side and surfaced as `400 validation_error`. Examples: concurrency 1–16, retries 0–10, retry delay 1–300 seconds, organization tokens from the allowlist, at least one folder token, filename template ending in `.%(ext)s` without path separators, valid rate windows/days/clock values, valid browser/cookie mode, valid profile IDs, valid FFmpeg and FFprobe paths, relative converter output directory, and valid shortcut syntax.
 
 `PUT /settings` returns the normalized stored settings, not necessarily the exact input. Preserve the response as your new draft.
 
@@ -256,8 +255,7 @@ Notes:
 - `container` is `mp4`, `webm`, `mkv`, or `original`; `audioFormat` is `mp3`, `m4a`, `opus`, `wav`, `flac`, or `original`.
 - `formatId` must be a safe source-format ID if provided; invalid IDs are rejected rather than interpolated.
 - Playlist and channel collection URLs are rejected here. Preview them and queue individual entries.
-- Duplicate suppression applies unless `allowDuplicate` is true. The review UI allows explicit duplicates.
-- A generic/non-YouTube URL is accepted only when the daemon runs with `--allow-generic-urls`.
+- A generic/direct URL is accepted only when the daemon runs with `--allow-generic-urls`.
 
 ### Progress and terminal fields
 
@@ -270,6 +268,7 @@ Jobs carry `progress`, `speed`, `eta`, `downloadedBytes`, `totalBytes`, `stage`,
 Returns a `MediaInfo`:
 
 - `type`: `video`, `playlist`, or `channel`.
+- `platform`: the source label (`YouTube`, `TikTok`, `Instagram`, or the generic host).
 - Identity/title/uploader/thumbnail/description/duration/upload date/channel URLs.
 - `formats`: source formats with `id`, `ext`, `container`, codecs, dimensions, frame rate, bitrates, size, protocol, note, dynamic range, language, and `hasVideo`/`hasAudio`.
 - `subtitles` and `autoCaptions` language lists.
@@ -277,9 +276,11 @@ Returns a `MediaInfo`:
 - For collections: `entries` with position, duration, upload date, live state, and download/queue state, plus playlist channel metadata and counts.
 - Optional `smartPick` with a format ID, label, estimated size, height, conversion note, and explanation.
 
+Supported sources are YouTube videos, playlists, channels, and Shorts; TikTok videos; Instagram video posts and reels; and opt-in direct media or Open Graph pages. Image-only posts and image or mixed carousels return `unsupported_url` with an explanation.
+
 Errors use `422` with a failure code (for example `bot_check`, `drm`, `invalid_url`, `network`, `format_unavailable`). Browsers show the message and recommendation directly.
 
-The `--allow-generic-urls` development/lab flag permits direct non-YouTube media URLs. The scheme is preserved for generic URLs so loopback and deliberately configured HTTP fixtures work. This is not enabled by default.
+The `--allow-generic-urls` opt-in flag permits direct media URLs and pages with Open Graph video metadata. The scheme is preserved for generic URLs so loopback and deliberately configured HTTP fixtures work. This is not enabled by default.
 
 ## Library and collections
 
@@ -291,6 +292,7 @@ The `--allow-generic-urls` development/lab flag permits direct non-YouTube media
 | `DELETE` | `/library/{id}` | Remove a record (`deleteFile` query/flag semantics) with optional file deletion. Destructive UI actions confirm the file deletion path. |
 | `POST` | `/library/{id}/watch` | Store playback position and optional watched state. |
 | `GET` | `/library/{id}/thumbnail` | Local thumbnail image. |
+| `GET` | `/image?url=...` | Allowlisted YouTube, TikTok, or Instagram preview image, cached locally. |
 | `GET` | `/library/{id}/stream` | Local media stream with HTTP Range support. Not cached by the service worker. |
 | `GET` | `/library/{id}/subtitles/{index}` | Return a sidecar subtitle as `text/vtt`; SRT is converted on the fly. Add `?download=1` for attachment. |
 | `DELETE` | `/library/{id}/subtitles/{index}` | Delete the sidecar and update the record. |
@@ -393,11 +395,10 @@ Notifications are durable in SQLite. Event-type settings gate creation. Desktop 
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/engine/status` | Tool availability/versions/paths, provider name, access status, requirements. |
+| `GET` | `/engine/status` | Native engine, FFmpeg, and FFprobe availability, versions, and paths; provider name; access status; requirements. |
 | `POST` | `/engine/check` | Re-run diagnostics and return fresh status. |
-| `POST` | `/engine/update` | Attempt a yt-dlp self-update; returns whether it updated, before/after versions, output, and fresh diagnostics. |
 
-Update behavior depends on how yt-dlp was installed. A pip or system package install may need an external package-manager update; the result explains that instead of silently doing the wrong thing.
+`provider` is `native`. `diagnostics.engine` reports the in-process extractor as available; `diagnostics.ffmpeg` and `diagnostics.ffprobe` report the external processing tools. `healthy` requires both FFmpeg and FFprobe. Extraction updates ship with Mediapump. There is no separate updater, and `/engine/update` was removed in v0.2.
 
 ## Configuration import/export
 
@@ -407,7 +408,7 @@ Export shape:
 {
   "format": "mediapump.config/v1",
   "exportedAt": "2026-12-15T12:00:00Z",
-  "appVersion": "0.1.0",
+  "appVersion": "0.2.0",
   "settings": { "...": "sanitized Settings" },
   "profiles": [ "... built-in and custom DownloadProfile records ..." ]
 }
@@ -428,15 +429,15 @@ Import accepts the same shape. Invalid format/JSON/settings return `400 invalid_
 ```bash
 ./bin/mediapumpd serve &
 sleep 1
-curl -s http://127.0.0.1:8765/api/v1/health
+curl -s http://127.0.0.1:8787/api/v1/health
 
 curl -c /tmp/mediapump-cookies.txt \
   -H 'X-Mediapump-CSRF: 1' \
-  -X POST http://127.0.0.1:8765/api/v1/auth/session
-curl -s -b /tmp/mediapump-cookies.txt http://127.0.0.1:8765/api/v1/settings
+  -X POST http://127.0.0.1:8787/api/v1/auth/session
+curl -s -b /tmp/mediapump-cookies.txt http://127.0.0.1:8787/api/v1/settings
 
 TOKEN="$(./bin/mediapumpd token)"
-curl -s -H "Authorization: Bearer $TOKEN" 'http://127.0.0.1:8765/api/v1/jobs?limit=5'
+curl -s -H "Authorization: Bearer $TOKEN" 'http://127.0.0.1:8787/api/v1/jobs?limit=5'
 ```
 
 The repository's gates use the same API for real end-to-end coverage: `node scripts/gates/browser-e2e.mjs` and `node scripts/gates/media-pipeline.mjs`.

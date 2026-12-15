@@ -23,7 +23,7 @@ func plistPath() (string, error) {
 }
 
 // Install writes a LaunchAgent and loads it for the current user.
-func Install(binary, dataDir, addr string) (string, error) {
+func Install(binary, dataDir, addr string, autoPort bool) (string, error) {
 	path, err := plistPath()
 	if err != nil {
 		return "", err
@@ -31,7 +31,14 @@ func Install(binary, dataDir, addr string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", err
 	}
-	args := []string{binary, "serve", "--addr", addr, "--data-dir", dataDir}
+	args := []string{binary, "serve", "--data-dir", dataDir}
+	if addr != "" {
+		args = append(args, "--addr", addr)
+	}
+	if autoPort {
+		args = append(args, "--auto-port")
+	}
+	args = append(args, "--no-open")
 	var argXML strings.Builder
 	for _, a := range args {
 		argXML.WriteString("    <string>" + html.EscapeString(a) + "</string>\n")

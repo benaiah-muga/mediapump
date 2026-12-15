@@ -84,7 +84,7 @@ const NOTIFICATION_EVENTS: { key: keyof Settings["notifications"]; label: string
   { key: "newUploads", label: "New channel uploads", hint: "A monitored channel detected new videos." },
   { key: "playlistSync", label: "Playlist sync results", hint: "A saved playlist found new items." },
   { key: "accessIssues", label: "Access problems", hint: "Cookies are missing or extraction asks for a sign-in check." },
-  { key: "engineErrors", label: "Engine problems", hint: "yt-dlp, FFmpeg, or FFprobe is missing or failing." },
+  { key: "engineErrors", label: "Engine problems", hint: "FFmpeg or FFprobe is missing or failing." },
   { key: "conversionComplete", label: "Conversions complete", hint: "A converted file is ready in your library." },
   { key: "conversionFailed", label: "Conversions fail", hint: "FFmpeg couldn't finish a conversion." },
 ];
@@ -315,7 +315,7 @@ export default function SettingsPage() {
               <div className="space-y-2.5">
                 <SettingToggle
                   label="Watch the clipboard for links"
-                  hint="When the app regains focus, a copied YouTube link can appear as a suggestion above the composer. It is never pasted or downloaded automatically, and Mediapump only reads the clipboard if your browser has already granted permission. Pasted links always work without this."
+                  hint="When the app regains focus, a copied media link can appear as a suggestion above the composer. It is never pasted or downloaded automatically, and Mediapump only reads the clipboard if your browser has already granted permission. Pasted links always work without this."
                   checked={draft.general.clipboardWatch}
                   onChange={(checked) => patchRoot({ general: { ...draft.general, clipboardWatch: checked } })}
                 />
@@ -381,8 +381,8 @@ export default function SettingsPage() {
                     spellCheck={false}
                   />
                   <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    yt-dlp output template. It must end with <code className="font-mono">.%(ext)s</code> and cannot contain path separators.
-                    Use the organization folders below for structure.
+                    Output template. It must end with <code className="font-mono">.%(ext)s</code> and cannot contain path separators. Use
+                    the organization folders below for structure.
                   </p>
                 </div>
               </div>
@@ -475,13 +475,13 @@ export default function SettingsPage() {
                 />
                 <SettingToggle
                   label="Embed thumbnail"
-                  hint="Add cover art to audio and supported video containers."
+                  hint="Add cover art to audio and supported video containers when the source provides an image."
                   checked={draft.downloads.embedThumbnail}
                   onChange={(checked) => patchDownloads({ embedThumbnail: checked })}
                 />
                 <SettingToggle
                   label="Write thumbnail"
-                  hint="Save the thumbnail image beside the media."
+                  hint="Save the platform thumbnail beside the media when the source provides one."
                   checked={draft.downloads.writeThumbnail}
                   onChange={(checked) => patchDownloads({ writeThumbnail: checked })}
                 />
@@ -504,7 +504,7 @@ export default function SettingsPage() {
                   spellCheck={false}
                 />
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  Comma-separated yt-dlp language codes. Profiles and the review dialog can override these.
+                  Comma-separated language codes. Profiles and the review dialog can override these.
                 </p>
               </div>
             </SettingSection>
@@ -536,8 +536,8 @@ export default function SettingsPage() {
                 <div className="rounded-md border border-border/70 bg-muted/15 p-3 text-xs leading-relaxed text-muted-foreground">
                   <p className="font-medium text-foreground/90">How limits apply</p>
                   <p className="mt-1">
-                    yt-dlp receives the effective cap while a download runs. A window that matches the current local time lowers the overall
-                    cap; outside windows the “Maximum download rate” value applies.
+                    The engine applies the effective cap while a download runs. A window that matches the current local time lowers the
+                    overall cap; outside windows the “Maximum download rate” value applies.
                   </p>
                 </div>
               </div>
@@ -647,7 +647,7 @@ export default function SettingsPage() {
 
         <TabsContent value="access" className="mt-0">
           <div className="space-y-8">
-            <SettingSection label="YouTube access" title="A legitimate browser session">
+            <SettingSection label="Platform access" title="A legitimate browser session">
               <div className="space-y-4">
                 <div className="max-w-sm space-y-1.5">
                   <Label htmlFor="setting-access-mode">Cookie source</Label>
@@ -661,14 +661,14 @@ export default function SettingsPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="none">None — public videos only</SelectItem>
+                      <SelectItem value="none">None (public videos only)</SelectItem>
                       <SelectItem value="browser">Import cookies from a browser</SelectItem>
                       <SelectItem value="file">Use an uploaded cookies.txt file</SelectItem>
                     </SelectContent>
                   </Select>
                   <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    Mediapump passes these cookies to yt-dlp for legitimate access to content you can already view. It does not solve
-                    CAPTCHAs or bypass DRM and other protections.
+                    Mediapump uses these cookies for in-process extraction of content you can already view. It does not solve CAPTCHAs or
+                    bypass DRM and other protections.
                   </p>
                 </div>
                 {draft.access.mode === "browser" && (
@@ -701,8 +701,8 @@ export default function SettingsPage() {
                       />
                     </div>
                     <p className="text-[11px] leading-relaxed text-muted-foreground sm:col-span-2">
-                      Sign in to YouTube in that browser profile, then save. Some browsers lock cookie databases while they're running; if
-                      extraction fails, close the browser and try again.
+                      Sign in to the platforms you use in that browser profile, then save. Some browsers lock cookie databases while they're
+                      running; if extraction fails, close the browser and try again.
                     </p>
                   </div>
                 )}
@@ -773,24 +773,8 @@ export default function SettingsPage() {
 
         <TabsContent value="engine" className="mt-0">
           <div className="space-y-8">
-            <SettingSection label="Executables" title="Engine tool paths">
+            <SettingSection label="Media tools" title="FFmpeg tool paths">
               <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="setting-ytdlp">yt-dlp path</Label>
-                  <Input
-                    id="setting-ytdlp"
-                    value={draft.engine.ytDlpPath}
-                    onChange={(event) => patchEngine({ ytDlpPath: event.target.value })}
-                    placeholder="Auto-detect"
-                    className="font-mono text-xs"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                  />
-                  <p className="text-[11px] text-muted-foreground">
-                    Leave empty to let the daemon find yt-dlp (or an installed pip/user copy). Use the full path for a custom build.
-                  </p>
-                </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="setting-ffmpeg">FFmpeg path</Label>
                   <Input
@@ -818,18 +802,19 @@ export default function SettingsPage() {
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => patchEngine({ ytDlpPath: "", ffmpegPath: "", ffprobePath: "" })}
-                  >
+                  <Button type="button" variant="outline" size="sm" onClick={() => patchEngine({ ffmpegPath: "", ffprobePath: "" })}>
                     <RefreshCcw /> Use auto-detected paths
                   </Button>
                   <Button asChild variant="ghost" size="sm">
                     <Link to="/engine">Open diagnostics</Link>
                   </Button>
                 </div>
+              </div>
+            </SettingSection>
+            <SettingSection label="Native engine" title="Extraction runs inside Mediapump">
+              <div className="rounded-lg border border-border/70 bg-card/40 p-4 text-xs leading-relaxed text-muted-foreground">
+                Mediapump extracts YouTube, TikTok, Instagram, and direct media in-process. There is no external downloader path or updater
+                to maintain. FFmpeg and FFprobe remain the only external media tools.
               </div>
             </SettingSection>
             <SettingSection label="Converter defaults" title="FFmpeg conversion defaults">
@@ -1365,7 +1350,7 @@ function CookieUpload({ onMerged }: { onMerged: (saved: SettingsEnvelope) => voi
       const saved = await api.settings.uploadCookies(file);
       onMerged(saved);
       toast.success("Cookies uploaded", {
-        description: "yt-dlp will use this file as the cookie source. Save settings if you also changed other options.",
+        description: "Mediapump will use this file as the cookie source. Save settings if you also changed other options.",
       });
       setFile(null);
       if (inputRef.current) inputRef.current.value = "";

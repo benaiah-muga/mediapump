@@ -14,7 +14,7 @@ export default defineConfig({
         id: "/",
         name: "Mediapump",
         short_name: "Mediapump",
-        description: "A local-first YouTube downloader, converter, and media library with a persistent Go daemon.",
+        description: "A local-first YouTube, TikTok, and Instagram downloader, converter, and media library with a persistent Go daemon.",
         start_url: "/",
         scope: "/",
         display: "standalone",
@@ -64,7 +64,7 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      "/api": { target: "http://127.0.0.1:8765", changeOrigin: true },
+      "/api": { target: process.env.VITE_API_PROXY || "http://127.0.0.1:8787", changeOrigin: true },
     },
   },
   build: { outDir: path.resolve(__dirname, "../internal/webui/dist"), emptyOutDir: true, sourcemap: false, assetsInlineLimit: 0 },

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/benaiah/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/model"
 )
 
 func validProfileConfig() model.ProfileConfig {

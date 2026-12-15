@@ -17,23 +17,23 @@ import type { DownloadProfile, ProfileConfig, SmartRule } from "@/types";
 const QUALITY_PRESETS = ["best", "smart", "4320", "2160", "1440", "1080", "720", "480", "360", "240"];
 const BITRATES = [64, 96, 128, 160, 192, 256, 320];
 const CONTAINERS = [
-  { value: "mkv", label: "MKV — flexible container" },
-  { value: "mp4", label: "MP4 — plays almost anywhere" },
-  { value: "webm", label: "WebM — open web formats" },
-  { value: "original", label: "Original — keep the source container" },
+  { value: "mkv", label: "MKV: flexible container" },
+  { value: "mp4", label: "MP4: plays almost anywhere" },
+  { value: "webm", label: "WebM: open web formats" },
+  { value: "original", label: "Original: keep the source container" },
 ];
 const VIDEO_CODECS = [
   { value: "any", label: "Any available codec" },
-  { value: "h264", label: "H.264 / AVC — widest playback support" },
-  { value: "vp9", label: "VP9 — efficient open codec" },
-  { value: "av1", label: "AV1 — smallest modern files, slower to decode" },
+  { value: "h264", label: "H.264 / AVC: widest playback support" },
+  { value: "vp9", label: "VP9: efficient open codec" },
+  { value: "av1", label: "AV1: smallest modern files, slower to decode" },
 ];
 const AUDIO_FORMATS = [
   { value: "m4a", label: "M4A / AAC" },
   { value: "mp3", label: "MP3" },
   { value: "opus", label: "Opus" },
-  { value: "wav", label: "WAV — lossless" },
-  { value: "flac", label: "FLAC — lossless compressed" },
+  { value: "wav", label: "WAV: lossless" },
+  { value: "flac", label: "FLAC: lossless compressed" },
   { value: "original", label: "Keep the source audio" },
 ];
 const AUDIO_CODECS = ["any", "m4a", "opus"];
@@ -429,7 +429,7 @@ export function ProfileManager() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="best">Best available</SelectItem>
-                        <SelectItem value="smart">Smart — pick with a rule</SelectItem>
+                        <SelectItem value="smart">Smart: pick with a rule</SelectItem>
                         {QUALITY_PRESETS.filter((value) => value !== "best" && value !== "smart").map((value) => (
                           <SelectItem key={value} value={value}>
                             {value === "4320" ? "8K" : value === "2160" ? "4K" : `${value}p`} and below
@@ -644,21 +644,21 @@ export function ProfileManager() {
                 <ToggleRow
                   id={`${ids}-auto-subs`}
                   label="Auto-generated subtitles"
-                  hint="Allow YouTube's automatically generated captions when no manual track exists."
+                  hint="Allow automatically generated captions when no manual track exists."
                   checked={config.autoSubtitles}
                   onChange={(checked) => patchConfig({ autoSubtitles: checked })}
                 />
                 <ToggleRow
                   id={`${ids}-embed-thumb`}
                   label="Embed thumbnail"
-                  hint="Add cover art to audio files and some video containers."
+                  hint="Add cover art to audio files and some video containers when the source provides an image."
                   checked={config.embedThumbnail}
                   onChange={(checked) => patchConfig({ embedThumbnail: checked })}
                 />
                 <ToggleRow
                   id={`${ids}-write-thumb`}
                   label="Write thumbnail"
-                  hint="Save the poster image beside the media."
+                  hint="Save the platform poster image beside the media when available."
                   checked={config.writeThumbnail}
                   onChange={(checked) => patchConfig({ writeThumbnail: checked })}
                 />
@@ -672,7 +672,7 @@ export function ProfileManager() {
                 <ToggleRow
                   id={`${ids}-write-info`}
                   label="Write info JSON"
-                  hint="Save yt-dlp's metadata JSON beside the media."
+                  hint="Save a metadata JSON file beside the media."
                   checked={config.writeInfoJson}
                   onChange={(checked) => patchConfig({ writeInfoJson: checked })}
                 />
@@ -695,7 +695,7 @@ export function ProfileManager() {
                     spellCheck={false}
                   />
                   <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    yt-dlp output template. Must end in <code className="font-mono">.%(ext)s</code>; path separators are not allowed.
+                    Output template. Must end in <code className="font-mono">.%(ext)s</code>; path separators are not allowed.
                   </p>
                 </div>
                 <div className="space-y-1.5">

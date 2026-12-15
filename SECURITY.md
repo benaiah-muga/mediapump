@@ -10,9 +10,9 @@ Mediapump runs as a local service that can download files, manage local media, a
 - Do not send real credentials, session cookies, API tokens, or private library files. Use synthetic fixtures.
 - We do not run a paid bug bounty. We will credit reporters who want credit once a fix is coordinated.
 
-Supported version for security fixes: the latest `0.1.x` line.
+Supported version for security fixes: the latest `0.2.x` line.
 
-## Security model (v0.1)
+## Security model (v0.2)
 
 Mediapump is intentionally local-only. The daemon and browser app share one loopback origin; the daemon is the policy enforcement point.
 
@@ -27,11 +27,11 @@ Mediapump is intentionally local-only. The daemon and browser app share one loop
 - The server sends CSP, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Cross-Origin-Resource-Policy`, and restrictive `Permissions-Policy` headers.
 - CSP allows inline styles only to the extent the UI components need them; scripts and workers are self-hosted. Fonts are self-hosted.
 - The service worker precaches only the app shell. It does not cache API, stream, thumbnail, subtitle, or image-proxy responses.
-- The image proxy accepts only allowlisted YouTube image hosts. The browser does not fetch thumbnails directly from third-party origins.
+- The image proxy accepts only allowlisted image hosts for YouTube, TikTok, and Instagram. The browser does not fetch thumbnails directly from third-party origins.
 
 ### Network-adjacent data
 
-- The daemon exposes `/api/v1` over HTTP on loopback. Do not bind, proxy, tunnel, or expose that port to untrusted networks. Remote mode is not supported in v0.1; [docs/REMOTE.md](docs/REMOTE.md) describes the work required.
+- The daemon exposes `/api/v1` over HTTP on loopback. Do not bind, proxy, tunnel, or expose that port to untrusted networks. Remote mode is not supported in v0.2; [docs/REMOTE.md](docs/REMOTE.md) describes the work required.
 - A reverse proxy that silently forwards to loopback would remove the local-only boundary. Host/Origin/CSRF protections are not a substitute for a deliberate remote authentication and TLS design.
 - Local filesystem access is not an OS sandbox. Other processes and users with access to the same OS account can read the data directory, token, cookies, logs, database, and media.
 
@@ -39,7 +39,7 @@ Mediapump is intentionally local-only. The daemon and browser app share one loop
 
 - File operations are restricted to roots Mediapump manages (the download directory plus recorded library roots). Traversal and symlink escapes are rejected.
 - Native open is limited to known media, subtitle, and image extensions, and reveal is an explicit separate mode. Native actions can be disabled in settings.
-- Filename templates, folder organization tokens, destinations, format IDs, language tags, URLs, and filenames are validated. External tools (yt-dlp, FFmpeg, FFprobe) are run with argument arrays rather than through a shell.
+- Filename templates, folder organization tokens, destinations, format IDs, language tags, URLs, and filenames are validated. FFmpeg and FFprobe are run with argument arrays rather than through a shell. Extraction and downloading happen in-process in the daemon.
 - Downloaded media is untrusted input to the browser media stack. The UI treats titles, descriptions, tags, and metadata as text, not executable content.
 - The library streaming endpoint serves local files with Range support. Do not use the file browser or API remote surface of a different deployment to serve arbitrary files.
 - The converter accepts only media files in the library and revalidates paths at queue time.
@@ -48,18 +48,18 @@ Mediapump is intentionally local-only. The daemon and browser app share one loop
 
 - Cookies are legitimate session material for content the user is authorized to access. Mediapump supports browser-cookie import and uploaded Netscape cookies.txt.
 - Cookie files are validated, size-limited, stored atomically with owner-only permissions in the private data directory, and excluded from config exports. Cookie contents are never sent back to the browser; API responses expose status metadata only.
-- The project contains no CAPTCHA solving, DRM circumvention, paywall bypass, client spoofing for evasion, or similar protection-evasion functionality. Do not report the absence of such capability as a bug; such contributions are out of scope.
-- Failure classifiers may include bounded raw tool output in job diagnostics. This output can contain video IDs, URLs, and technical details; avoid sharing screenshots or logs that include private paths or account information.
+- The project contains no CAPTCHA solving, DRM circumvention, paywall or age-gate bypass, authentication bypass, or authenticated-client impersonation. Standard browser request headers are used to load public media pages; the TikTok extractor can request the public desktop or mobile page variant. If a platform requires human verification, Mediapump asks for legitimate browser cookies. Do not report the absence of evasion capability as a bug; such contributions are out of scope.
+- Failure classifiers may include bounded raw engine output in job diagnostics. This output can contain video IDs, URLs, and technical details; avoid sharing screenshots or logs that include private paths or account information.
 
 ### Supply chain and runtime
 
 - Go modules and npm dependencies are pinned with lockfiles. Dependency updates are handled through Dependabot and focused PRs.
-- yt-dlp, FFmpeg, and FFprobe are external executables resolved from configuration/PATH. A compromised external binary or malicious release is outside Mediapump's trust boundary; install tools from trusted sources.
+- FFmpeg and FFprobe are external executables resolved from configuration/PATH. A compromised external binary or malicious release is outside Mediapump's trust boundary; install tools from trusted sources. The native engine and its Go library dependencies (including the MIT-licensed YouTube metadata client and browser-cookie reader) are compiled into the daemon.
 - CI runs the tests and release gates. Build artifacts and installed binary provenance are not currently signed; verify releases through the GitHub release and checksum/commit history.
 
 ## Known limitations
 
-- No remote/multi-user mode in v0.1.
+- No remote/multi-user mode in v0.2.
 - No encryption at rest in the application database. Rely on OS account and disk protections.
 - Locally installed browser extensions or malicious same-account programs can read or manipulate local data.
 - Browser PWA behavior (install, notifications, media codec support, service worker updates) depends on the browser and is not a security boundary.

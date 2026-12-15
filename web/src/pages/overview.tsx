@@ -53,8 +53,8 @@ export default function OverviewPage() {
           <div className="max-w-2xl">
             <h1 className="font-display text-[2.35rem] font-semibold leading-[0.98] tracking-[-0.05em] sm:text-[3rem]">Bring it down.</h1>
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
-              Paste a YouTube link to inspect formats, preview playlists, and send it to your queue. Everything runs on your machine — the
-              daemon keeps going when this window doesn't.
+              Paste a YouTube, TikTok, or Instagram link to inspect formats, preview playlists, and send it to your queue. Everything runs
+              on your machine; the daemon keeps going when this window doesn't.
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -80,9 +80,9 @@ export default function OverviewPage() {
             capKbps={settings?.bandwidth.maxRateKbps ?? 0}
           />
           <div className="grid grid-cols-3 gap-3 border-t border-border/60 pt-4">
-            <QueueReadout label="Active" value={stats?.active ?? "—"} accent={(stats?.active ?? 0) > 0} />
-            <QueueReadout label="Waiting" value={stats?.queued ?? "—"} />
-            <QueueReadout label="Done" value={stats?.completed ?? "—"} />
+            <QueueReadout label="Active" value={stats?.active ?? "n/a"} accent={(stats?.active ?? 0) > 0} />
+            <QueueReadout label="Waiting" value={stats?.queued ?? "n/a"} />
+            <QueueReadout label="Done" value={stats?.completed ?? "n/a"} />
           </div>
           <div className="flex items-center justify-between gap-3">
             <p className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-muted-foreground">
@@ -105,26 +105,26 @@ export default function OverviewPage() {
         <RibbonStat
           icon={Film}
           label="Library"
-          value={storage ? `${compactNumber(storage.library.fileCount)} ${storage.library.fileCount === 1 ? "file" : "files"}` : "—"}
+          value={storage ? `${compactNumber(storage.library.fileCount)} ${storage.library.fileCount === 1 ? "file" : "files"}` : "n/a"}
           detail={storage ? formatBytes(storage.library.totalBytes) : "reading storage"}
         />
         <RibbonStat
           icon={RadioTower}
           label="Channels"
-          value={channelsQuery.isLoading ? "—" : `${channels.length}`}
+          value={channelsQuery.isLoading ? "n/a" : `${channels.length}`}
           detail={channels.length ? "monitored" : "none yet"}
         />
         <RibbonStat
           icon={HardDrive}
           label="Free space"
-          value={storage ? formatBytes(storage.freeBytes) : "—"}
+          value={storage ? formatBytes(storage.freeBytes) : "n/a"}
           detail={storage ? `of ${formatBytes(storage.totalBytes)}` : "reading disk"}
         />
         <RibbonStat
           icon={engine?.healthy ? CheckCircle2 : TriangleAlert}
           label="Engine"
-          value={engine ? (engine.healthy ? "Ready" : "Needs attention") : engineQuery.isError ? "Unavailable" : "—"}
-          detail={engine?.engine.version ? `yt-dlp ${engine.engine.version}` : "checking tools"}
+          value={engine ? (engine.healthy ? "Ready" : "Needs attention") : engineQuery.isError ? "Unavailable" : "n/a"}
+          detail={engine ? "native engine" : "checking tools"}
           tone={engine ? (engine.healthy ? "success" : "warning") : undefined}
         />
       </div>
@@ -257,7 +257,7 @@ export default function OverviewPage() {
                 compact
                 icon={RadioTower}
                 title="No channels monitored yet"
-                description="Follow a creator and Mediapump can check for new uploads on a schedule — and download them if you want."
+                description="Follow a creator and Mediapump can check for new uploads on a schedule, and download them if you want."
                 action={
                   <Button asChild variant="outline" size="sm">
                     <Link to="/channels">Add a channel</Link>
@@ -304,13 +304,13 @@ export default function OverviewPage() {
                 icon={Server}
                 label="Daemon"
                 value={status === "online" ? "Online" : "Reconnecting"}
-                detail={engineQuery.data ? `${engineQuery.data.provider} provider` : "local API"}
+                detail={engineQuery.data ? "Mediapump engine" : "local API"}
                 tone={status === "online" ? "success" : "warning"}
                 href="/daemon"
               />
               <SystemRow
                 icon={Download}
-                label="yt-dlp"
+                label="Native engine"
                 value={engine?.engine.available ? engine.engine.version : engineQuery.isLoading ? "Checking…" : "Unavailable"}
                 detail="extraction engine"
                 tone={engine?.engine.available ? "success" : engineQuery.isLoading ? undefined : "warning"}

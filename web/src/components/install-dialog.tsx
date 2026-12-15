@@ -4,12 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-
-function isStandalone() {
-  if (typeof window === "undefined") return false;
-  const nav = navigator as Navigator & { standalone?: boolean };
-  return window.matchMedia("(display-mode: standalone)").matches || nav.standalone === true;
-}
+import { isStandalone } from "@/lib/install-mode";
 
 function browserFamily(): "chromium" | "safari" | "other" {
   const ua = navigator.userAgent;
@@ -59,7 +54,7 @@ export function InstallDialog({ open, onOpenChange }: { open: boolean; onOpenCha
           <DialogTitle>Install Mediapump</DialogTitle>
           <DialogDescription>
             Install the app from your browser to open it in its own window and add it to your applications. The Go daemon keeps running in
-            the background — the installed app is the control surface, not the download engine.
+            the background; the installed app is the control surface, not the download engine.
           </DialogDescription>
         </DialogHeader>
 
@@ -83,7 +78,7 @@ export function InstallDialog({ open, onOpenChange }: { open: boolean; onOpenCha
               <div>
                 <p className="text-sm font-medium">Install from your browser's own controls</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Mediapump never pops up its own install prompt. Your browser decides.
+                  Your browser controls the installation prompt. Follow the steps below.
                 </p>
               </div>
               <TabsList className="h-auto w-fit">
@@ -99,7 +94,7 @@ export function InstallDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                   <code className="font-mono text-[11px] text-foreground">{window.location.origin}</code>.
                 </Step>
                 <Step n={2}>
-                  Click the install icon in the address bar — it looks like a small monitor with a down arrow. If you don't see it, open the
+                  Click the install icon in the address bar: it looks like a small monitor with a down arrow. If you don't see it, open the
                   browser menu.
                 </Step>
                 <Step n={3}>

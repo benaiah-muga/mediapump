@@ -11,9 +11,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/benaiah/mediapump/internal/library"
-	"github.com/benaiah/mediapump/internal/model"
-	"github.com/benaiah/mediapump/internal/store"
+	"github.com/benaiah-muga/mediapump/internal/library"
+	"github.com/benaiah-muga/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/store"
 )
 
 func (a *Server) handleListLibrary(w http.ResponseWriter, r *http.Request) {

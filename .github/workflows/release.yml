@@ -62,9 +62,16 @@ jobs:
             if [ "$GOOS" = "windows" ]; then EXT=".exe"; fi
             OUT="dist/mediapumpd-${GOOS}-${GOARCH}${EXT}"
             CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build -trimpath \
-              -ldflags "-s -w -X github.com/benaiah/mediapump/internal/version.Version=${VERSION} -X github.com/benaiah/mediapump/internal/version.Commit=${SHA} -X github.com/benaiah/mediapump/internal/version.Date=${DATE}" \
+              -ldflags "-s -w -X github.com/benaiah-muga/mediapump/internal/version.Version=${VERSION} -X github.com/benaiah-muga/mediapump/internal/version.Commit=${SHA} -X github.com/benaiah-muga/mediapump/internal/version.Date=${DATE}" \
               -o "$OUT" ./cmd/mediapumpd
           done
+
+      - name: Ensure zip is available
+        run: |
+          if ! command -v zip >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y zip
+          fi
 
       - name: Package artifacts
         run: |
@@ -73,7 +80,7 @@ jobs:
           for file in mediapumpd-*; do
             if [[ "$file" == *.exe ]]; then
               base="${file%.exe}"
-              python3 -m zipfile -c "${base}.zip" "$file"
+              zip -q "${base}.zip" "$file"
             else
               tar -czf "${file}.tar.gz" "$file"
             fi

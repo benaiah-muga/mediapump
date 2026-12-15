@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/benaiah/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/model"
 )
 
 const librarySelect = `SELECT id, job_id, path, root, title, description, channel, channel_id, platform, duration,

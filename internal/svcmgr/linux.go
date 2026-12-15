@@ -35,8 +35,20 @@ func systemdQuotePath(p string) string {
 	return quoteSystemd(p)
 }
 
+func serviceExecStart(binary, dataDir, addr string, autoPort bool) string {
+	parts := []string{systemdQuotePath(binary), "serve", "--data-dir", systemdQuotePath(dataDir)}
+	if addr != "" {
+		parts = append(parts, "--addr", systemdQuotePath(addr))
+	}
+	if autoPort {
+		parts = append(parts, "--auto-port")
+	}
+	parts = append(parts, "--no-open")
+	return strings.Join(parts, " ")
+}
+
 // Install writes a systemd --user unit and enables it.
-func Install(binary, dataDir, addr string) (string, error) {
+func Install(binary, dataDir, addr string, autoPort bool) (string, error) {
 	dir, err := configDir()
 	if err != nil {
 		return "", err
@@ -46,7 +58,7 @@ func Install(binary, dataDir, addr string) (string, error) {
 		return "", err
 	}
 	unitPath := filepath.Join(unitDir, unitName)
-	execStart := fmt.Sprintf("%s serve --addr %s --data-dir %s", systemdQuotePath(binary), systemdQuotePath(addr), systemdQuotePath(dataDir))
+	execStart := serviceExecStart(binary, dataDir, addr, autoPort)
 	unit := fmt.Sprintf(`[Unit]
 Description=Mediapump local media daemon
 After=network-online.target

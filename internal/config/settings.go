@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/benaiah/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/model"
 )
 
 const SettingsKey = "settings"
@@ -95,7 +95,6 @@ type AccessSettings struct {
 }
 
 type EngineSettings struct {
-	YtDlpPath   string `json:"ytDlpPath"`
 	FFmpegPath  string `json:"ffmpegPath"`
 	FFprobePath string `json:"ffprobePath"`
 }
@@ -173,7 +172,6 @@ func DefaultSettings(downloadDir string) Settings {
 		},
 		Access: AccessSettings{Mode: "none"},
 		Engine: EngineSettings{
-			YtDlpPath:   os.Getenv("MEDIAPUMP_YTDLP_PATH"),
 			FFmpegPath:  os.Getenv("MEDIAPUMP_FFMPEG_PATH"),
 			FFprobePath: os.Getenv("MEDIAPUMP_FFPROBE_PATH"),
 		},
@@ -305,9 +303,6 @@ func ValidateAndNormalize(s *Settings) error {
 	default:
 		return errors.New("access mode must be none, browser, or file")
 	}
-	if err := validateCommandPath(s.Engine.YtDlpPath, "yt-dlp path"); err != nil {
-		return err
-	}
 	if err := validateCommandPath(s.Engine.FFmpegPath, "FFmpeg path"); err != nil {
 		return err
 	}
@@ -346,7 +341,7 @@ func ValidateAndNormalize(s *Settings) error {
 	return nil
 }
 
-// ValidateFilenameTemplate checks the yt-dlp output template used for filenames.
+// ValidateFilenameTemplate checks the output template used for filenames.
 func ValidateFilenameTemplate(t string) error {
 	t = strings.TrimSpace(t)
 	if t == "" {

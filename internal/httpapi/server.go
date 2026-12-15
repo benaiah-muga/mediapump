@@ -17,20 +17,20 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/benaiah/mediapump/internal/access"
-	"github.com/benaiah/mediapump/internal/catalog"
-	"github.com/benaiah/mediapump/internal/config"
-	"github.com/benaiah/mediapump/internal/convert"
-	"github.com/benaiah/mediapump/internal/engine"
-	"github.com/benaiah/mediapump/internal/events"
-	"github.com/benaiah/mediapump/internal/files"
-	"github.com/benaiah/mediapump/internal/imageproxy"
-	"github.com/benaiah/mediapump/internal/library"
-	"github.com/benaiah/mediapump/internal/monitor"
-	"github.com/benaiah/mediapump/internal/notify"
-	"github.com/benaiah/mediapump/internal/queue"
-	"github.com/benaiah/mediapump/internal/security"
-	"github.com/benaiah/mediapump/internal/store"
+	"github.com/benaiah-muga/mediapump/internal/access"
+	"github.com/benaiah-muga/mediapump/internal/catalog"
+	"github.com/benaiah-muga/mediapump/internal/config"
+	"github.com/benaiah-muga/mediapump/internal/convert"
+	"github.com/benaiah-muga/mediapump/internal/engine"
+	"github.com/benaiah-muga/mediapump/internal/events"
+	"github.com/benaiah-muga/mediapump/internal/files"
+	"github.com/benaiah-muga/mediapump/internal/imageproxy"
+	"github.com/benaiah-muga/mediapump/internal/library"
+	"github.com/benaiah-muga/mediapump/internal/monitor"
+	"github.com/benaiah-muga/mediapump/internal/notify"
+	"github.com/benaiah-muga/mediapump/internal/queue"
+	"github.com/benaiah-muga/mediapump/internal/security"
+	"github.com/benaiah-muga/mediapump/internal/store"
 )
 
 type Options struct {
@@ -224,7 +224,6 @@ func (a *Server) apiRouter() chi.Router {
 
 		r.Get("/engine/status", a.handleEngineStatus)
 		r.Post("/engine/check", a.handleEngineCheck)
-		r.Post("/engine/update", a.handleEngineUpdate)
 	})
 	return api
 }

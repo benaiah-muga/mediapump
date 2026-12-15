@@ -8,7 +8,7 @@
   description: "Go daemon, HTTP API, configuration, and service management."
 - name: "area/extraction"
   color: "7C5CFF"
-  description: "yt-dlp, URL handling, format selection, and access/cookies."
+  description: "Native extraction, URL handling, format selection, and access/cookies."
 - name: "area/library"
   color: "2DBE8C"
   description: "Media library, playback, metadata, subtitles, and collections."

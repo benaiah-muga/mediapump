@@ -5,7 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/benaiah/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/model"
 )
 
 const playlistSelect = `SELECT id, url, title, uploader, thumbnail, description, item_count, auto_sync,

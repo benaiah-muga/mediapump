@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/benaiah/mediapump/internal/config"
-	"github.com/benaiah/mediapump/internal/engine"
-	"github.com/benaiah/mediapump/internal/model"
-	"github.com/benaiah/mediapump/internal/organizer"
+	"github.com/benaiah-muga/mediapump/internal/config"
+	"github.com/benaiah-muga/mediapump/internal/engine"
+	"github.com/benaiah-muga/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/organizer"
 )
 
 func (s *Service) run(ctx context.Context, conv model.Conversion, active *activeConversion) {
@@ -51,7 +51,7 @@ func (s *Service) run(ctx context.Context, conv model.Conversion, active *active
 		s.fail(ctx, conv, active, "The target format isn't supported.", conv.TargetFormat)
 		return
 	}
-	ffmpeg := engine.ResolveTool(settings.Engine.FFmpegPath, "ffmpeg", false)
+	ffmpeg := engine.ResolveTool(settings.Engine.FFmpegPath, "ffmpeg")
 	if ffmpeg == "" {
 		s.fail(ctx, conv, active, "FFmpeg wasn't found.", "Install FFmpeg or set its path in Settings → Engine.")
 		return

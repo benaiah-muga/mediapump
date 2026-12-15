@@ -2,12 +2,12 @@
 
 **Bring it down. Keep it yours.**
 
-A local-first YouTube downloader, media manager, and FFmpeg converter with a persistent Go daemon and an installable Progressive Web App.
+A local-first YouTube, TikTok, and Instagram media downloader, library, and FFmpeg converter with a persistent Go daemon and an installable Progressive Web App.
 
-[![CI](https://github.com/benaiah/mediapump/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/benaiah/mediapump/actions/workflows/ci.yml)
+[![CI](https://github.com/benaiah-muga/mediapump/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/benaiah-muga/mediapump/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-D6A756.svg)](LICENSE)
 [![Go 1.26+](https://img.shields.io/badge/Go-1.26%2B-0A0C0F.svg?logo=go&logoColor=white)](https://go.dev)
-[![Installable PWA](https://img.shields.io/badge/PWA-installable-D6A756.svg)](docs/SETUP.md#install-the-app)
+[![Installable PWA](https://img.shields.io/badge/PWA-installable-D6A756.svg)](docs/SETUP.md#5-install-the-app)
 
 <p align="center">
   <img src="docs/screenshots/overview.png" alt="Mediapump overview with a URL composer, live throughput gauge, queue summary, and recently added media" width="100%">
@@ -16,13 +16,13 @@ A local-first YouTube downloader, media manager, and FFmpeg converter with a per
 Mediapump is not a browser tab that holds your queue hostage. It is a durable local service plus a polished control surface:
 
 - Paste one or many links, inspect formats, subtitles, and destinations, then queue them.
-- The daemon downloads, merges, retries, organizes, tags, and records everything in SQLite.
+- The daemon extracts, downloads, merges, retries, organizes, tags, and records everything in SQLite.
 - Close the browser and the queue keeps running. Restart the machine and unfinished work resumes.
 - Bring the finished media back into the app: play it, search it, favorite it, tag it, put it in collections, attach subtitles, or convert it.
-- Automate playlists and channels. Follow creators, filter by duration, ignore Shorts, embed or save subtitles, and only download the new stuff.
+- Automate YouTube playlists and channels. Follow creators, filter by duration, ignore Shorts, embed or save subtitles, and only download the new stuff.
 - Everything stays on your machine. No Mediapump account, no telemetry, no cloud library, no bundled analytics.
 
-> Screenshots use generated local fixtures. Mediapump supports public YouTube content. It does not bypass DRM, solve CAPTCHAs, or evade platform checks.
+> Screenshots use generated local fixtures. Mediapump works with public media and browser sessions you legitimately control. It does not solve CAPTCHAs or bypass DRM, paywalls, authentication, or age gates. If a platform requires human verification, Mediapump asks for legitimate browser cookies instead of solving the check.
 
 ## Contents
 
@@ -33,6 +33,7 @@ Mediapump is not a browser tab that holds your queue hostage. It is a durable lo
 - [Use the installed app](#use-the-installed-app)
 - [Keep the daemon running](#keep-the-daemon-running)
 - [Configuration and data](#configuration-and-data)
+- [Known limits](#known-limits)
 - [Testing and release gates](#testing-and-release-gates)
 - [Security and responsible use](#security-and-responsible-use)
 - [Documentation](#documentation)
@@ -43,20 +44,30 @@ Mediapump is not a browser tab that holds your queue hostage. It is a durable lo
 
 ### Intake that respects your decisions
 
-The URL composer accepts videos, Shorts, playlists, channels, and several links at once. Every link goes through a review step before it reaches the queue. You can choose an exact source format, set a quality cap, switch to audio-only, pick a container and codec preferences, embed or save subtitles, set naming and destination, and optionally schedule the download.
+The URL composer accepts YouTube videos, Shorts, playlists, and channels; TikTok videos; Instagram video posts and reels; and opt-in direct media or Open Graph pages. Every link goes through a review step before it reaches the queue. You can choose an exact source format, set a quality cap, switch to audio-only, pick a container and codec preferences, embed or save subtitles, set naming and destination, and optionally schedule the download.
 
 - Multi-link review with independent analysis, retry, and a clear failure explanation per link.
-- Format labels built from real source metadata: resolution, container, video codec, audio codec, and size.
+- Format labels built from real source metadata: resolution, container, video codec, audio codec, and size. Portrait formats use their short side for quality labels and caps.
 - Smart Quality: a per-profile rule such as "highest quality under 500 MB and 1080p, preferring H.264 in MP4". The daemon re-evaluates the rule at download time, so queued work always uses the real available streams.
+- Quality caps are best-effort preferences. If no source is at or below a selected cap, the review warns and the daemon uses the closest available source above it.
 - Subtitle language selection plus embed/save controls.
 - Scheduled start times and job priorities.
+- Image-only posts and image or mixed carousels are unsupported and fail with an explicit message.
+
+### A native engine with no external downloader
+
+- Extraction, format selection, media downloads, filename rendering, subtitles, thumbnails, and metadata sidecars are implemented in-process in Go.
+- FFmpeg and FFprobe remain the only external media executables. They handle merging, remuxing, audio extraction, subtitle/cover embedding, metadata, and conversion.
+- No external downloader binary, Python runtime, or update endpoint is required. Diagnostic failures distinguish platform verification, cookies, rate limits, unavailable formats, and FFmpeg problems.
+- Instagram and TikTok thumbnails are fetched through an allowlist in the daemon image proxy, so the PWA still makes no third-party requests.
+- The native engine uses the MIT-licensed `github.com/kkdai/youtube/v2` Go library for YouTube metadata and the MIT-licensed `github.com/steipete/sweetcookie` library for legitimate local browser-cookie reads. Mediapump owns URL routing, format selection, downloading, filenames, and post-processing.
 
 ### A queue built for interruptions
 
 - Persistent jobs, attempts, progress, errors, and queue order live in SQLite.
 - Concurrency limits, pause/resume, per-job pause/cancel/retry/prioritize, queue reordering, and scheduled starts.
 - Exponential backoff with jitter for transient network and rate-limit failures.
-- Plain-language failure classes — sign-in check, cookies, rate limit, unavailable format, DRM, processing, storage full, engine missing — each with a legitimate next step.
+- Plain-language failure classes: sign-in check, cookies, rate limit, unavailable format, DRM, processing, storage full, engine missing, each with a legitimate next step.
 - Server-Sent Events push live progress, stats, and library changes to every open client. The UI also polls health and recovers its connection automatically.
 - Unfinished work is recovered after a daemon restart; completed records can be cleared without touching files.
 
@@ -72,16 +83,16 @@ The URL composer accepts videos, Shorts, playlists, channels, and several links 
 ### Tools that stay in the loop
 
 - **Converter:** FFmpeg-backed MP4, WebM, MKV, MP3, M4A, WAV, FLAC, and Opus targets. Copy/remux, balanced, high-quality, and small-size modes; audio bitrate and height caps; persistent queue; converted files land back in the library.
-- **Playlists:** Save a playlist, review its items, configure automatic checks and automatic new-item downloads, inspect sync history, and manually trigger a sync.
-- **Channels:** Monitor uploads, ignore Shorts, filter by duration, apply channel-specific subtitle behavior, queue detected uploads manually, and track check history.
+- **Playlists:** Save a YouTube playlist, review its items, configure automatic checks and automatic new-item downloads, inspect sync history, and manually trigger a sync.
+- **Channels:** Monitor YouTube uploads, ignore Shorts, filter by duration, apply channel-specific subtitle behavior, queue detected uploads manually, and track check history.
 - **Subtitles:** List discovered subtitle sidecars, download them directly, or remove them from disk and the library record.
 - **Download history:** Durable record of completed, failed, and cancelled jobs with search and status filters.
 - **Storage and files:** Disk usage, library usage by format/category, a guarded file browser, safe rename/move/copy/delete, open/reveal actions, and library reconciliation.
-- **Diagnostics:** yt-dlp / FFmpeg / FFprobe availability and versions, update checks, recent failure patterns, access status, and daemon health.
+- **Diagnostics:** Native engine, FFmpeg, and FFprobe availability and versions, recent failure patterns, access status, and daemon health.
 
 ### Profiles, automation, and thoughtful defaults
 
-- Six built-in profiles — Best quality, Mobile, Audio only, Archive, Small size, Subtitles — can be edited and duplicated.
+- Six built-in profiles: Best quality, Mobile, Audio only, Archive, Small size, Subtitles. They can be edited and duplicated.
 - Custom profiles control quality, container, codecs, audio bitrate, subtitle handling, post-processing, naming templates, destination subfolders, and Smart Quality rules.
 - Global organization rules compose folders from platform, channel, category, playlist, date, and format. Naming templates always receive a stable video ID suffix.
 - Bandwidth caps and time-window rate limits, plus a download window that controls when new jobs may start.
@@ -93,9 +104,16 @@ The URL composer accepts videos, Shorts, playlists, channels, and several links 
 
 - The Go daemon (`mediapumpd`) is the source of truth. The PWA is a control surface served from the same loopback origin as the API.
 - The service worker caches the app shell for offline launch; it never caches API responses or media.
-- yt-dlp is invoked with argument arrays (no shell). FFmpeg/FFprobe run with bounded contexts and process-group cancellation. Paths and format IDs are validated.
-- Cookie access is legitimate session reuse only. There is no CAPTCHA solving, DRM circumvention, or protection-evasion logic anywhere in the project.
+- The engine downloads over HTTP with bounded contexts and resumable partial files. Partial streams survive automatic retries and pause/cancel and are removed after a terminal failure or successful download. FFmpeg and FFprobe run with bounded contexts and process-group cancellation. Paths and format IDs are validated.
+- Cookie access is legitimate session reuse only. There is no CAPTCHA solving, DRM circumvention, or authentication bypass logic anywhere in the project.
 - The daemon binds to loopback, validates the Host header, rejects cross-site API requests, signs HttpOnly/SameSite=Strict browser sessions, and uses a persistent private bearer token for scripted access.
+
+### Startup that finds a way in
+
+- Mediapump prefers `http://127.0.0.1:8787`, or the port saved from the last successful run. If the port is occupied and no explicit address was configured, it tries the next 12 loopback ports and then an ephemeral loopback port, then saves the effective port for later runs.
+- An explicit `--addr` or `MEDIAPUMP_ADDR` stays strict unless `--auto-port` is also passed.
+- The first successful startup with no browser-open marker opens the app in the default browser when a desktop session is available. `--no-open` disables that behavior, and the installed service units always use it.
+- While Mediapump runs in a browser tab, a persistent Install Mediapump invitation opens browser-provided installation instructions. It stays visible in browser tabs and is hidden only when the app runs in standalone mode; the topbar Install app action remains available.
 
 ## See it
 
@@ -111,7 +129,7 @@ The URL composer accepts videos, Shorts, playlists, channels, and several links 
   <img src="docs/screenshots/mobile-overview.png" alt="Mediapump on a phone-sized viewport" width="320">
 </p>
 
-The interface uses a dark-first graphite and brass palette, Bricolage Grotesque for display type, Instrument Sans for body copy, and JetBrains Mono for data. The pump gauge in the overview is the signature instrument for live throughput. All fonts and icons are self-hosted; the app makes no font, analytics, or image requests to third parties in the browser. Thumbnails from YouTube are fetched through the daemon's allowlisted image proxy and cached locally.
+The interface uses a dark-first graphite and brass palette, Bricolage Grotesque for display type, Instrument Sans for body copy, and JetBrains Mono for data. The pump gauge in the overview is the signature instrument for live throughput. All fonts and icons are self-hosted; the app makes no font, analytics, or image requests to third parties in the browser. Platform thumbnails are fetched through the daemon's allowlisted image proxy and cached locally.
 
 ## How it works
 
@@ -124,7 +142,7 @@ flowchart LR
     API --> Convert[FFmpeg conversion queue]
     API --> Files[Guarded file service]
     API --> Notify[Notifications]
-    Queue --> Provider[yt-dlp provider]
+    Queue --> Provider[Native engine]
     Queue --> Library
     Convert --> FFmpeg[FFmpeg / FFprobe]
     Library --> SQLite[(SQLite)]
@@ -151,16 +169,13 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the component map, data fl
 | Go | 1.26+ | Builds the daemon. The module currently targets Go 1.26. |
 | Node.js | 24+ | Builds the PWA. `pnpm` 11.x is expected. |
 | pnpm | 11.9+ | `corepack enable pnpm` is one way to get it. |
-| yt-dlp | Current release | Extraction and downloads. Prefer a pip/pipx install or the standalone binary. |
-| FFmpeg + FFprobe | 4.x+ | Merging, audio extraction, subtitles, thumbnails, and conversions. |
+| FFmpeg + FFprobe | 4.x+ | Merging, audio extraction, subtitles, thumbnails, and conversions. Set `MEDIAPUMP_FFMPEG_PATH` / `MEDIAPUMP_FFPROBE_PATH` if they are outside `PATH`. |
 | Chromium-based browser or Safari/Firefox | Current | The PWA install experience is browser-controlled. |
-
-> If your only yt-dlp is a snap package, its private `/tmp` can break files and cookie files under Mediapump's data directory. Use a pip/pipx install instead and optionally set `MEDIAPUMP_YTDLP_PATH` to that executable. See [docs/SETUP.md](docs/SETUP.md#troubleshooting).
 
 ### Build and run from source
 
 ```bash
-git clone https://github.com/benaiah/mediapump.git
+git clone https://github.com/benaiah-muga/mediapump.git
 cd mediapump
 
 # 1. Build the installable PWA into internal/webui/dist
@@ -172,24 +187,18 @@ cd ..
 # 2. Build the daemon with the PWA embedded
 go build -o bin/mediapumpd ./cmd/mediapumpd
 
-# 3. Start it and open the app
+# 3. Start it, and open the app in your browser
 ./bin/mediapumpd serve --open
 ```
 
-The daemon creates its private data directory and a download folder on first run, seeds built-in profiles, and serves the app at **http://127.0.0.1:8765**.
-
-If yt-dlp lives somewhere special:
-
-```bash
-MEDIAPUMP_YTDLP_PATH="$HOME/.local/bin/yt-dlp" ./bin/mediapumpd serve --open
-```
+The daemon creates its private data directory and a download folder on first run, seeds built-in profiles, and serves the app at **http://127.0.0.1:8787** or at the port saved by the previous run. With no explicit address, it falls back to the next free loopback port when that port is occupied and records the effective port in the data directory.
 
 The Makefile wraps the common steps:
 
 ```bash
 make install-web  # first time: install PWA dependencies
 make build        # build PWA, then build daemon
-make run          # run the daemon on 127.0.0.1:8765
+make run          # build and run, opening the app
 make test         # go test ./... and web unit tests
 make gates        # run every release gate in scripts/gates
 ```
@@ -198,18 +207,19 @@ make gates        # run every release gate in scripts/gates
 
 ### First run
 
-1. Open **http://127.0.0.1:8765**.
-2. Paste a YouTube link into the overview composer and press **Enter** or **Review**.
+1. The first successful start opens the app automatically when a desktop session is available, unless `--no-open` is passed. If no browser opens, visit the URL printed in the terminal.
+2. Paste a YouTube, TikTok, or Instagram link into the overview composer and press **Enter** or **Review**.
 3. Choose a profile, tune formats, subtitles, and destination, then add the job to the queue.
 4. Watch progress in Downloads. Finished media appears in the Media Library.
-5. Open **Install app** for browser-native install instructions.
+5. Use the Install Mediapump invitation or the topbar Install app button for browser-specific installation instructions.
 
 The daemon's API token lives in the private data directory and can be printed with `mediapumpd token`. Treat it like a password. Browser clients use a signed HttpOnly session cookie; scripts can use the bearer token.
 
 ### Useful commands
 
 ```bash
-./bin/mediapumpd serve --open                      # run the daemon
+./bin/mediapumpd serve --open                      # run the daemon and open the app
+./bin/mediapumpd serve --no-open                   # run the daemon for tests or services
 ./bin/mediapumpd doctor                            # inspect folders, tools, and port
 ./bin/mediapumpd version                           # build identity and API version
 ./bin/mediapumpd token                             # print the API bearer token
@@ -223,13 +233,15 @@ The full prerequisite, platform, service, development, and troubleshooting guide
 
 Mediapump is an installable PWA, and installation is intentionally browser-native.
 
+- While the app is open in a browser tab, an Install Mediapump invitation appears above page content. It opens step-by-step instructions for Chrome, Edge, Safari, and other browsers. Your browser's own install controls perform the installation.
+- Mediapump does not call the volatile `beforeinstallprompt` event or `navigator.install`. Modern Web Guidance marks those install-event APIs as unstandardized or volatile, so the app does not depend on them. The browser decides, and the app explains where its controls are.
 - Open Mediapump in Chrome, Edge, or another Chromium-based browser and use the install icon in the address bar or the browser menu's **Install app** action. In Safari, use **File → Add to Dock**. In Firefox, use the app/site installation options exposed by your version and platform.
-- The **Install app** button inside Mediapump explains the steps for your browser. It does not call the legacy `beforeinstallprompt` event, show a custom prompt, or pretend that a web page can install itself. The browser decides.
 - Once installed, the app opens in a standalone window, appears in your OS application launcher, and receives updates through the service worker with an explicit **Reload** prompt.
 - The installed app is **not** the download engine. The daemon must be running. If it isn't, the shell opens to a helpful offline screen explaining how to start it.
-- Mediapump does not have a system tray icon in v0.1. "Closing the app" closes the window; closing the daemon (or logging out when it isn't registered as a login service) stops background work.
+- The installed origin is the daemon origin used at install time. Mediapump saves its last selected port so ordinary restarts keep the same origin. If a port change is unavoidable, open the new origin and install again.
+- Mediapump does not have a system tray icon in v0.2. "Closing the app" closes the window; closing the daemon (or logging out when it isn't registered as a login service) stops background work.
 
-More detail: [docs/SETUP.md](docs/SETUP.md#install-the-app).
+More detail: [docs/SETUP.md](docs/SETUP.md#5-install-the-app).
 
 ## Keep the daemon running
 
@@ -243,7 +255,7 @@ The daemon is designed to outlive the browser window. Register it as a login ser
 - **macOS:** LaunchAgent in your user's `LaunchAgents` directory.
 - **Windows:** a per-user sign-in task created through Task Scheduler.
 
-The installer records the binary path, data directory, and loopback address. If you move the binary or data directory, run `uninstall-service` and then `install-service` again. `mediapumpd doctor` reports what the daemon can see, including tool paths and data-directory permissions.
+The installer selects a free loopback port, records it, and registers the daemon with `--no-open`, so login does not launch a browser tab. When installed without an explicit address, the service reads the saved port and moves to the next free loopback port if another application takes it. An explicit service address receives `--auto-port` only when you requested it. It records the binary path and data directory and writes the selected port to the data directory. If you move the binary or data directory, or upgrade from v0.1, run `uninstall-service` and then `install-service` again. `mediapumpd doctor` reports what the daemon can see, including tool paths, data-directory permissions, and whether the selected port is available.
 
 ## Configuration and data
 
@@ -255,7 +267,7 @@ Mediapump stores its private state outside the repo:
 | macOS | `~/Library/Application Support/Mediapump` | `~/Downloads/Mediapump` |
 | Windows | `%LOCALAPPDATA%\Mediapump` | `%USERPROFILE%\Downloads\Mediapump` |
 
-Override with `--data-dir` / `--download-dir`, or `MEDIAPUMP_DATA_DIR` / `MEDIAPUMP_DOWNLOAD_DIR`. The data directory holds `mediapump.db` (SQLite), logs, thumbnails, the image cache, `secrets.json`, and an uploaded cookie file if present.
+Override with `--data-dir` / `--download-dir`, or `MEDIAPUMP_DATA_DIR` / `MEDIAPUMP_DOWNLOAD_DIR`. The data directory holds `mediapump.db` (SQLite), logs, thumbnails, the image cache, `secrets.json`, the selected `port`, the `first-run-opened` marker, and an uploaded cookie file if present.
 
 Settings include:
 
@@ -263,67 +275,80 @@ Settings include:
 - Bandwidth cap, rate windows, and a start-only download window.
 - Per-event notification settings for desktop and browser delivery.
 - Access mode (`none`, browser cookies, or an uploaded cookies.txt), browser and profile name.
-- yt-dlp, FFmpeg, and FFprobe paths.
+- FFmpeg and FFprobe paths.
 - Converter defaults and keyboard shortcuts.
 
-**Exporting** settings produces sanitized JSON — settings and profiles only, never cookies, tokens, session material, or history. **Importing** validates the file server-side, strips access credentials, keeps built-ins, and de-duplicates custom profile names. **Reset all settings** restores defaults but keeps the current download folder, custom profiles, files, library, playlists, channel history, and download history.
+**Exporting** settings produces sanitized JSON: settings and profiles only, never cookies, tokens, session material, or history. **Importing** validates the file server-side, strips access credentials, keeps built-ins, and de-duplicates custom profile names. **Reset all settings** restores defaults but keeps the current download folder, custom profiles, files, library, playlists, channel history, and download history.
 
 ## Testing and release gates
 
-The project uses five explicit release gates. Their definitions and current evidence are in [GATES.md](GATES.md).
+The project uses seven explicit release gates. Their definitions and current evidence are in [GATES.md](GATES.md).
 
 ```bash
-node scripts/gates/go-quality.mjs       # go vet, tests, build
-node scripts/gates/web-quality.mjs      # typecheck, unit tests, lint, production build
-node scripts/gates/media-pipeline.mjs   # real yt-dlp download + FFmpeg conversion on local fixtures
-node scripts/gates/browser-e2e.mjs      # production PWA, browser flow, API guards, axe scan
-node scripts/gates/repo-hygiene.mjs     # docs, community files, PWA assets, metadata
+node scripts/gates/go-quality.mjs         # go vet, tests, build
+node scripts/gates/web-quality.mjs        # typecheck, unit tests, lint, production build
+node scripts/gates/media-pipeline.mjs     # native download and FFmpeg conversion on local fixtures
+node scripts/gates/browser-e2e.mjs        # production PWA, browser flow, install invitation, API guards, axe scan
+node scripts/gates/port-resilience.mjs    # fallback ports, saved port, first-run opener, strict explicit address
+node scripts/gates/platform-extractors.mjs # fixture extractor and selection tests for YouTube, TikTok, Instagram, and generic media
+node scripts/gates/repo-hygiene.mjs       # docs, AGENTS.md, PWA assets, metadata, em dash policy
 ```
 
-The gates are designed to be runnable on a developer machine without a YouTube account or internet media source. The media and browser gates:
+The required gates use local fixtures and do not require live platform network access. The media, browser, and platform gates:
 
-1. Build a real local MP4 fixture with FFmpeg.
+1. Build a real local MP4 fixture with FFmpeg, or mock the platform page and signed media URLs on a loopback server.
 2. Serve it from a loopback fixture server.
-3. Run the daemon with `--allow-generic-urls` so the production yt-dlp provider can fetch it.
-4. Queue, download, ingest, and convert it through the same API the UI uses.
+3. Run the daemon with `--allow-generic-urls` for the media pipeline flow.
+4. Queue, download, ingest, and convert through the same API the UI uses.
 5. Verify output files with ffprobe.
-6. For the browser gate, launch Chrome through Playwright, verify installability metadata and the service worker, complete a download from the composer to the library, and run axe over the main view.
+6. For the browser gate, launch Chrome through Playwright, verify installability metadata and the service worker, complete a download from the composer to the library, confirm the install invitation, and run axe over the main view.
 
-Go tests cover URL recognition and normalization, format selection and Smart Quality, safe path organization, access-failure classification, cookie validation, settings/profile validation, CSRF/auth/host/origin guards, cookie upload/sanitization, config import, safe file operations, and queue API behavior. Frontend tests cover byte/time formatting, link extraction, and the client Smart Quality mirror.
+Go tests cover URL recognition and normalization, format selection and Smart Quality, portrait resolution caps, safe path organization, access-failure classification, cookie validation, settings/profile validation, CSRF/auth/host/origin guards, cookie upload/sanitization, config import, safe file operations, queue API behavior, and image-proxy host rules. Frontend tests cover byte/time formatting, link extraction, and the client Smart Quality mirror.
 
-CI configuration is in [.github/workflows/ci.yml](.github/workflows/ci.yml). It runs the gates on Linux with Chrome, FFmpeg, and a pip-installed yt-dlp. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the local development loop and how to add tests.
+CI configuration is in [.github/workflows/ci.yml](.github/workflows/ci.yml). It runs the gates on Linux with Chrome, Node.js, Go, and FFmpeg. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the local development loop and how to add tests.
+
+## Known limits
+
+- Image-only Instagram posts and image or mixed carousels are intentionally unsupported and fail with an explanation. TikTok photo carousels are also rejected.
+- Some Instagram reels do not expose a video stream in the public embed without a signed-in browser session. TikTok can present a verification page. In both cases Mediapump reports the limitation and asks for legitimate browser cookies rather than solving a challenge.
+- YouTube channel previews combine the RSS feed with the first uploads page. Full channel-history pagination is not implemented yet; playlist previews do follow continuation pages.
+- Download and post-processing behavior depends on FFmpeg and FFprobe being installed. Conversion/remux support is bounded by what those tools can handle.
+- Remote access is intentionally not supported in v0.2.
 
 ## Security and responsible use
 
 - **Local by default.** The daemon refuses non-loopback bind addresses. It validates the `Host` header against DNS rebinding, rejects cross-origin API requests and `Sec-Fetch-Site: cross-site`/`same-site` API calls, signs browser sessions with HttpOnly/SameSite=Strict cookies, requires a local request marker for cookie-authenticated mutations, and keeps bearer tokens in an owner-only file.
-- **No evasion.** Mediapump does not solve CAPTCHAs, bypass DRM or paywalls, or evade platform checks. Cookies are passed to yt-dlp only for access you legitimately have in a signed-in browser. Unsupported cases fail clearly and never silently degrade into bypass behavior.
-- **No shell interpolation.** yt-dlp, FFmpeg, and FFprobe receive argument arrays. Format IDs, paths, filenames, subdirectory destinations, and organization tokens are validated. Cookies and secrets are not served to the browser.
+- **No challenge solving.** Mediapump does not solve CAPTCHAs or bypass DRM, paywalls, authentication, or age gates. Cookies are used only for access you legitimately have in a signed-in browser. Public pages can be requested with standard browser headers in desktop or mobile form. If a platform requires human verification, Mediapump asks for legitimate cookies; unsupported cases fail clearly.
+- **No shell interpolation and redacted diagnostics.** FFmpeg and FFprobe receive argument arrays. Format IDs, paths, filenames, subdirectory destinations, and organization tokens are validated. Signed URL queries and userinfo are removed from errors before they reach jobs, the API, or event streams. Cookies and secrets are not served to the browser.
 - **Guarded file browser.** Operations are confined to managed folders after symlink and traversal checks. Native open is restricted to media, subtitle, and image extensions; reveal is a separate explicit action.
-- **CSP and service worker scope.** The daemon serves a strict CSP. The app shell is precached; API, media, thumbnail, and image-proxy responses are not cached by the service worker. The image proxy only fetches allowlisted YouTube image hosts.
+- **CSP and service worker scope.** The daemon serves a strict CSP. The app shell is precached; API, media, thumbnail, and image-proxy responses are not cached by the service worker. The image proxy only fetches allowlisted image hosts for supported platforms.
 - **Remote mode is not enabled.** `127.0.0.1` is the supported deployment. Do not port-forward the daemon. [docs/REMOTE.md](docs/REMOTE.md) describes what a future TLS remote mode would require.
 
-Please report security issues privately — see [SECURITY.md](SECURITY.md). You are responsible for complying with the terms of any service you use and with the rights of content owners.
+Please report security issues privately. See [SECURITY.md](SECURITY.md). You are responsible for complying with the terms of any service you use and with the rights of content owners.
 
 ## Documentation
 
-- [SETUP.md](docs/SETUP.md) — prerequisites, per-platform setup, running as a service, PWA installation, and troubleshooting.
-- [ARCHITECTURE.md](docs/ARCHITECTURE.md) — components, data flow, persistence, queue/Smart Quality behavior, access handling, and security boundaries.
-- [API.md](docs/API.md) — authenticated REST API, CSRF model, SSE events, error format, and examples.
-- [DEVELOPMENT.md](docs/DEVELOPMENT.md) — local dev loop, project layout, testing, gates, and contribution recipes.
-- [REMOTE.md](docs/REMOTE.md) — why remote access is off and what it would take to do safely.
-- [SECURITY.md](SECURITY.md) — reporting and the security model.
-- [CHANGELOG.md](CHANGELOG.md) — release notes.
-- [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — how to work on the project.
-- [GATES.md](GATES.md) — release gate definitions and evidence.
+- [SETUP.md](docs/SETUP.md) - prerequisites, per-platform setup, running as a service, PWA installation, and troubleshooting.
+- [ARCHITECTURE.md](docs/ARCHITECTURE.md) - components, data flow, persistence, queue/Smart Quality behavior, access handling, and security boundaries.
+- [API.md](docs/API.md) - authenticated REST API, CSRF model, SSE events, error format, and examples.
+- [DEVELOPMENT.md](docs/DEVELOPMENT.md) - local dev loop, project layout, testing, gates, and contribution recipes.
+- [REMOTE.md](docs/REMOTE.md) - why remote access is off and what it would take to do safely.
+- [SECURITY.md](SECURITY.md) - reporting and the security model.
+- [CHANGELOG.md](CHANGELOG.md) - release notes.
+- [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) - how to work on the project.
+- [AGENTS.md](AGENTS.md) - repository rules for coding and review agents.
+- [GATES.md](GATES.md) - release gate definitions and evidence.
 
 ## Contributing
 
-Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), run the gates that touch your change, and keep the security and responsible-use constraints intact. The interface follows browser-native patterns from the Modern Web Guidance recommendations for installation, dialogs, forms, lazy media, accessibility, and responsive layout. Contributions that replace a native browser capability with a custom imitation need a strong reason.
+Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), run the gates that touch your change, and keep the security and responsible-use constraints intact. Frontend work must follow the repository's Modern Web Guidance requirement, and an independent review agent must inspect the release diff before push. Contributions that replace a native browser capability with a custom imitation need a strong reason.
 
 The project follows the [Contributor Covenant](CODE_OF_CONDUCT.md), version 2.1.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
 
-Mediapump is an independent project. YouTube is a trademark of Google LLC. FFmpeg, yt-dlp, and other names are the property of their respective projects. Mediapump is not affiliated with or endorsed by YouTube or Google.
+Mediapump is an independent project. YouTube, TikTok, Instagram, FFmpeg, and other names are the property of their respective projects. Mediapump is not affiliated with or endorsed by YouTube, Google, TikTok, ByteDance, Instagram, or Meta.
+
+Third-party engine libraries are distributed under their own licenses: `github.com/kkdai/youtube/v2` and `github.com/steipete/sweetcookie` are MIT-licensed.

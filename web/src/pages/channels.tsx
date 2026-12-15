@@ -157,7 +157,7 @@ export default function ChannelsPage() {
         <EmptyState
           icon={RadioTower}
           title="No channels monitored yet"
-          description="Add a creator's channel and Mediapump can watch for new uploads, notify you, and queue them for download automatically — for example, every new 1080p upload above 10 minutes."
+          description="Add a creator's channel and Mediapump can watch for new uploads, notify you, and queue them for download automatically, for example, every new 1080p upload above 10 minutes."
           action={
             <Button onClick={() => setAddOpen(true)}>
               <Plus /> Monitor your first channel

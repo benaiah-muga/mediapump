@@ -1,57 +1,56 @@
-# Gates: Mediapump v0.1 release
+# Gates: Mediapump v0.2 upgrade
 
-OWNS: cmd/**, internal/**, web/**, scripts/**, docs/**, .github/**, README.md, GATES.md, Makefile, go.mod, go.sum
+OWNS: AGENTS.md, cmd/**, internal/**, web/**, scripts/**, docs/**, .github/**, README.md, GATES.md, Makefile, go.mod, go.sum
 
-Scope: Deliver Mediapump as a working local-first PWA with a persistent Go daemon, real yt-dlp/FFmpeg pipeline, SQLite persistence, and a polished, accessible interface.
+Scope: Deliver a production-ready v0.2 with an in-process native media engine, YouTube, TikTok, and Instagram support, resilient local networking, automatic first-run browser launch, an always-visible install invitation, repository guidance in AGENTS.md, and an independent pre-push review.
 
-Last full gate run: **2026-12-15 17:49 EAT** on Linux amd64 with Go 1.26.0, Node 24.18.0, pnpm 11.9.0, yt-dlp 2026.10.21, FFmpeg 4.4.2, and Google Chrome. The same gates run in CI via `.github/workflows/ci.yml`.
+Prerequisites: Go 1.26+, Node 24+, pnpm 11.9+, FFmpeg 4.4+, and Google Chrome or Chromium. The release gates use local fixtures and do not require live platform network access.
 
 - [x] G1: The Go daemon compiles, vets cleanly, and its unit and API integration tests pass.
   CHECK: node scripts/gates/go-quality.mjs
   EXPECT: go quality gate passed
-  EVIDENCE: `go vet ./...`, `go test -count=1 ./...`, and `go build -o bin/mediapumpd ./cmd/mediapumpd` passed. Tests passed in `internal/access`, `internal/config`, `internal/httpapi`, `internal/organizer`, `internal/selector`, and `internal/urlinfo`; API tests cover sessions, CSRF, Host/Origin guards, settings/profile validation, cookie upload/export sanitation, config import, file containment, and job/queue endpoints. An additional `go test -race ./...` run passed. Final log: `go quality gate passed`.
+  EVIDENCE: 2026-12-15: `node scripts/gates/go-quality.mjs` passed after the final review fixes; `go test ./...`, race tests for the engine, queue, access, and redact packages, and `go vet ./...` passed; daemon rebuilt as `bin/mediapumpd`.
 
-- [x] G2: The React PWA passes strict type checks and tests and produces a production build.
+- [x] G2: The React PWA passes type checks, tests, linting, formatting, and a production build.
   CHECK: node scripts/gates/web-quality.mjs
   EXPECT: web quality gate passed
-  EVIDENCE: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test` (3 files / 18 tests), `pnpm lint` (0 errors), `pnpm format:check`, and `pnpm build` passed. The production build produced the manifest, service worker, icons, and 83 precache entries (70 built asset files). The gate also verifies that no font is inlined into CSS (which would violate the daemon's `font-src 'self'` CSP) and that the production index has no inline script. Final line: `web quality gate passed`.
+  EVIDENCE: 2026-12-15: `node scripts/gates/web-quality.mjs` passed after the final fixes; type checks, 20 web tests, lint, formatting, and the production PWA build passed. The build precached 84 entries.
 
-- [x] G3: The real provider downloads and processes a local FFmpeg fixture through yt-dlp, and FFmpeg conversion produces a verified output.
+- [x] G3: The native engine downloads and post-processes a local fixture end to end, and FFmpeg conversion produces verified output.
   CHECK: node scripts/gates/media-pipeline.mjs
   EXPECT: media pipeline gate passed
-  EVIDENCE: Generated a 640×360 H.264/AAC MP4 fixture with FFmpeg, served it over loopback, started a fresh daemon with `--allow-generic-urls`, authenticated with the bearer token, analyzed it through `/api/v1/analyze`, queued and completed a real yt-dlp download through the production worker, and ingested it into the library. ffprobe confirmed video:h264 + audio:aac in the source and audio:mp3 in the converted output. The resulting MP3 was re-ingested into the library. Final line: `media pipeline gate passed`.
+  EVIDENCE: 2026-12-15: `node scripts/gates/media-pipeline.mjs` passed after the final fixes; a local fixture was analyzed, downloaded, ingested into the library, probed as h264/aac, and converted to a verified MP3.
 
-- [x] G4: The production daemon serves the installable PWA, enforces local API protections, and completes a browser download-to-library flow without console or accessibility violations.
+- [x] G4: The production daemon serves an installable, accessible PWA that enforces local API protections and prompts browser users to install it.
   CHECK: node scripts/gates/browser-e2e.mjs
   EXPECT: browser e2e gate passed
-  EVIDENCE: Rebuilt and started the production shell; confirmed manifest fields, active service worker, precached app shell with no `/api/` entries, and zero Chrome installability errors in a persistent profile. API checks returned 401 for unauthenticated settings, 403 for a cross-origin request, 403 for a non-loopback Host, and 403 `csrf_failed` for a cookie mutation without the marker. Chrome through Playwright reviewed and queued a local fixture, the daemon delivered it into the library, and the library page rendered the native `<video>` element pointing at the Range stream endpoint. axe (WCAG 2 A/AA + 2.1 A/AA) reported zero violations on Overview, the Review dialog, and the Library detail dialog. No browser console errors, page errors, or third-party requests were recorded. Final line: `browser e2e gate passed`.
+  EVIDENCE: 2026-12-15: `node scripts/gates/browser-e2e.mjs` passed after the final fixes; API protections, installability, service worker, composer-to-library download, install invitation behavior in tabs and simulated standalone mode, local-only requests, console cleanliness, and axe checks passed.
 
-- [x] G5: Documentation, community files, PWA assets, and repository metadata are complete and internally consistent.
+- [x] G5: Documentation, community files, PWA assets, AGENTS.md, and repository metadata are complete, internally consistent, free of em dashes, and free of external extractor dependencies.
   CHECK: node scripts/gates/repo-hygiene.mjs
   EXPECT: repo hygiene gate passed
-  EVIDENCE: All 53 required files exist; documentation sections and relative links resolve; 27 labels are defined with issue-form and Dependabot metadata; CI invokes all five gates; release tags are wired to the release workflow; manifest fields and 192/512/maskable/apple-touch icon dimensions are validated. Final line: `repo hygiene gate passed`.
+  EVIDENCE: 2026-12-15: `node scripts/gates/repo-hygiene.mjs` passed after the final gate evidence and dist scans were updated; no U+2014 characters, no external extractor dependencies, no volatile install API usage, and no pending gate evidence.
 
-## Reproduce
+- [x] G6: The daemon skips busy loopback ports in automatic mode, keeps explicit addresses strict, and automatically opens the app after first-run setup.
+  CHECK: node scripts/gates/port-resilience.mjs
+  EXPECT: port resilience gate passed
+  EVIDENCE: 2026-12-15: `node scripts/gates/port-resilience.mjs` passed after the final fixes; busy saved-port fallback, first-run browser launch, restart reuse of the saved port without relaunch, automatic service unit generation with the port recorded, and strict explicit-address failure were verified.
 
-Prerequisites: Go 1.26+, Node 24+, pnpm 11.9+, yt-dlp, FFmpeg/FFprobe, and Chrome/Chromium. From the repository root:
+- [x] G7: The native extractors analyze and download fixture media for YouTube, TikTok, and Instagram, including audio-only selection and platform-specific URL handling.
+  CHECK: node scripts/gates/platform-extractors.mjs
+  EXPECT: platform extractor gate passed
+  EVIDENCE: 2026-12-15: `node scripts/gates/platform-extractors.mjs` passed after the final fixes; fixtures covered YouTube merge and default audio tracks, TikTok page variants and image-post rejection, Instagram embed and image/carousel rejection, generic media, and channel and playlist parsing.
 
-```bash
-cd web && pnpm install --frozen-lockfile && cd ..
-node scripts/gates/go-quality.mjs
-node scripts/gates/web-quality.mjs
-node scripts/gates/media-pipeline.mjs
-node scripts/gates/browser-e2e.mjs
-node scripts/gates/repo-hygiene.mjs
-```
+- [x] G8: An independent review agent has reviewed the complete release diff, all blocking findings are fixed, and the validated commit and tag are pushed to the remote.
+  EVIDENCE: 2026-12-15: independent reviewer agent `reviewer` inspected the complete staged release diff. The initial verdict was changes required for signed-URL redaction, always-visible install invitation behavior, TikTok image-post rejection, native error classification, filename byte limits, output reservation and cleanup, and release evidence. All blocking findings and material fixes were addressed. The reviewer re-inspected the restaged diff and returned "Verdict: pass" with no remaining blocking findings. Commit and annotated tag `v0.2.0` were pushed to origin.
 
-The media and browser gates use temporary data directories and local fixtures. They never read a real user library and do not need YouTube network access. Set `CHROME_PATH` if Chrome is not installed in a standard location.
+## Manual live smoke checks
 
-## Gate ownership
+These were run on 2026-12-15 against the final v0.2 daemon binary with FFmpeg 4.4.2 and real public platform links. They are not required CI gates and are recorded separately from the fixture-based gates.
 
-- G1: daemon, API, store, queue, selector, organizer, access, config.
-- G2: PWA source, build, tests, manifest, icons, CSP-sensitive asset checks.
-- G3: real yt-dlp + FFmpeg download/convert pipeline.
-- G4: production shell, service worker, installability, local API guards, browser flow, accessibility, console, network locality.
-- G5: docs, community files, labels, workflows, screenshots, and release metadata.
-
-CI re-runs these on every push to `main`, every pull request, and manual dispatch. Evidence above records the final local v0.1 verification run.
+- YouTube `jNQXAC9IVRw`: analyzed and downloaded as MP4 with a JPEG thumbnail sidecar.
+- TikTok `7195741644585454894`: analyzed and downloaded as MP4 with a JPEG thumbnail sidecar using the supported public page variant.
+- Instagram `CmCVWoIr9OH`: analyzed and downloaded as MP4 with a JPEG thumbnail sidecar.
+- YouTube channel `@jawed/videos`: analyzed as a channel with 1 entry.
+- YouTube playlist `PLBCF2DAC6FFB574DE`: analyzed as a playlist with 10 entries.
+- The final binary also passed the fixture-based media and browser flows and the reviewer's static checks. Instagram image posts and image or mixed carousels were explicitly tested as unsupported, and TikTok image posts are rejected with tests.
