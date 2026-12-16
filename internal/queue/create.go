@@ -3,6 +3,8 @@ package queue
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -76,6 +78,18 @@ func (m *Manager) Create(ctx context.Context, input model.JobRequest) (*model.Jo
 	}
 	req.URL = info.URL
 	req.VideoID = firstNonEmpty(info.VideoID, req.VideoID)
+	if strings.TrimSpace(req.OutputRoot) != "" {
+		abs, err := filepath.Abs(config.ExpandPath(req.OutputRoot))
+		if err != nil {
+			return nil, validation("The download folder path is not valid.")
+		}
+		if info, err := os.Stat(abs); err == nil && !info.IsDir() {
+			return nil, validation("The download folder path points to a file, not a folder.")
+		}
+		req.OutputRoot = abs
+	} else {
+		req.OutputRoot = ""
+	}
 	req.ApplyProfile = false
 	req.ProfileID = strings.TrimSpace(req.ProfileID)
 	if req.ProfileID == "" {
@@ -125,14 +139,18 @@ func (m *Manager) Create(ctx context.Context, input model.JobRequest) (*model.Jo
 	if strings.TrimSpace(req.FilenameTemplate) == "" {
 		req.FilenameTemplate = firstNonEmpty(pc.FilenameTemplate, settings.Downloads.FilenameTemplate)
 	}
-	if strings.TrimSpace(req.Destination) == "" {
-		req.Destination = pc.Destination
-	}
-	if req.Organization == nil {
-		if len(pc.Organization) > 0 {
-			req.Organization = append([]string{}, pc.Organization...)
-		} else {
-			req.Organization = append([]string{}, settings.Downloads.Organization...)
+	if req.FlatOutput {
+		req.Organization = nil
+	} else {
+		if strings.TrimSpace(req.Destination) == "" {
+			req.Destination = pc.Destination
+		}
+		if req.Organization == nil {
+			if len(pc.Organization) > 0 {
+				req.Organization = append([]string{}, pc.Organization...)
+			} else {
+				req.Organization = append([]string{}, settings.Downloads.Organization...)
+			}
 		}
 	}
 	if req.Category == "" {

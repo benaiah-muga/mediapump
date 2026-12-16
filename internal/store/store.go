@@ -31,6 +31,7 @@ type migration struct {
 
 var migrations = []migration{
 	{Version: 1, Name: "initial schema", SQL: schemaV1},
+	{Version: 2, Name: "media studio", SQL: schemaV2},
 }
 
 func Open(path string, defaults config.Settings) (*Store, error) {
@@ -438,6 +439,63 @@ CREATE TABLE conversions (
 );
 CREATE INDEX idx_conversions_created ON conversions(created_at DESC);
 CREATE INDEX idx_conversions_status ON conversions(status, created_at);
+`
+
+const schemaV2 = `
+ALTER TABLE library_files ADD COLUMN kind TEXT NOT NULL DEFAULT '';
+ALTER TABLE library_files ADD COLUMN source_file_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE library_files ADD COLUMN project_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE conversions ADD COLUMN operation TEXT NOT NULL DEFAULT 'convert';
+ALTER TABLE conversions ADD COLUMN input_files TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE conversions ADD COLUMN config TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE conversions ADD COLUMN output_root TEXT NOT NULL DEFAULT '';
+ALTER TABLE conversions ADD COLUMN output_paths TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE conversions ADD COLUMN project_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE conversions ADD COLUMN stage TEXT NOT NULL DEFAULT '';
+ALTER TABLE conversions ADD COLUMN priority INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE conversions ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE conversions ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 3;
+UPDATE library_files SET kind = CASE
+	WHEN lower(container) IN ('jpg','jpeg','png','webp','avif','gif','bmp','tiff','tif','heic','heif','ico','svg')
+		OR lower(path) LIKE '%.jpg' OR lower(path) LIKE '%.jpeg' OR lower(path) LIKE '%.png'
+		OR lower(path) LIKE '%.webp' OR lower(path) LIKE '%.avif' OR lower(path) LIKE '%.gif'
+		OR lower(path) LIKE '%.bmp' OR lower(path) LIKE '%.tiff' OR lower(path) LIKE '%.tif'
+		OR lower(path) LIKE '%.heic' OR lower(path) LIKE '%.heif' OR lower(path) LIKE '%.ico'
+		OR lower(path) LIKE '%.svg' THEN 'image'
+	WHEN width = 0 AND height = 0 AND (
+		lower(container) IN ('mp3','m4a','opus','flac','wav','ogg','aac','wma','aiff')
+		OR lower(path) LIKE '%.mp3' OR lower(path) LIKE '%.m4a' OR lower(path) LIKE '%.opus'
+		OR lower(path) LIKE '%.flac' OR lower(path) LIKE '%.wav' OR lower(path) LIKE '%.ogg'
+		OR lower(path) LIKE '%.aac' OR lower(path) LIKE '%.wma' OR lower(path) LIKE '%.aiff'
+	) THEN 'audio'
+	ELSE 'video'
+END WHERE kind = '';
+UPDATE conversions SET input_files = json_array(source_file_id) WHERE input_files = '[]' AND source_file_id <> '';
+UPDATE conversions SET output_paths = json_array(output_path) WHERE output_paths = '[]' AND output_path <> '';
+UPDATE conversions SET config = json_object(
+	'targetFormat', target_format,
+	'mode', mode,
+	'maxHeight', max_height,
+	'audioBitrateKbps', bitrate_kbps
+) WHERE config = '{}' AND operation = 'convert';
+CREATE INDEX idx_conversions_priority ON conversions(status, priority DESC, created_at ASC);
+CREATE TABLE studio_projects (
+	id TEXT PRIMARY KEY,
+	kind TEXT NOT NULL,
+	name TEXT NOT NULL,
+	version INTEGER NOT NULL DEFAULT 1,
+	document TEXT NOT NULL DEFAULT '{}',
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_studio_projects_kind ON studio_projects(kind, updated_at DESC);
+CREATE TABLE studio_project_versions (
+	project_id TEXT NOT NULL,
+	version INTEGER NOT NULL,
+	document TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	PRIMARY KEY (project_id, version)
+);
 `
 
 // EnsureBuiltinProfiles seeds shipped presets without overwriting user edits.

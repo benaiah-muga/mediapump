@@ -28,6 +28,7 @@ import (
 	"github.com/benaiah-muga/mediapump/internal/ports"
 	"github.com/benaiah-muga/mediapump/internal/security"
 	"github.com/benaiah-muga/mediapump/internal/store"
+	"github.com/benaiah-muga/mediapump/internal/studio"
 	"github.com/benaiah-muga/mediapump/internal/svcmgr"
 	"github.com/benaiah-muga/mediapump/internal/version"
 	"github.com/benaiah-muga/mediapump/internal/webui"
@@ -93,7 +94,7 @@ Usage:
   mediapumpd URL [URL ...]          Shortcut for download
   mediapumpd version                Print version information
   mediapumpd token [--data-dir D]   Print the API bearer token (keep it private)
-  mediapumpd doctor                 Check the data folder, FFmpeg, FFprobe, and port
+  mediapumpd doctor                 Check the data folder, FFmpeg, FFprobe, Rust processor, and port
   mediapumpd install-service        Start the daemon automatically at login
   mediapumpd uninstall-service      Remove automatic startup
 
@@ -405,7 +406,20 @@ func doctor(args []string) int {
 			check("engine", diag.Engine.Available, toolDetail(diag.Engine))
 			check("ffmpeg", diag.FFmpeg.Available, toolDetail(diag.FFmpeg))
 			check("ffprobe", diag.FFprobe.Available, toolDetail(diag.FFprobe))
+			processorPath := studio.ResolveProcessor(settings.Engine.ProcessorPath)
+			processor := engine.ToolInfo{Name: "mediapump-processor", Path: processorPath}
+			if processorPath != "" {
+				cctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				out, verr := exec.CommandContext(cctx, processorPath, "--version").Output()
+				cancel()
+				if verr == nil {
+					processor.Available = true
+					processor.Version = strings.TrimSpace(string(out))
+				}
+			}
+			check("processor", processor.Available, toolDetail(processor))
 			fmt.Printf("INFO  %-16s FFmpeg path %q, FFprobe path %q\n", "engine paths", settings.Engine.FFmpegPath, settings.Engine.FFprobePath)
+			fmt.Printf("INFO  %-16s processor path %q\n", "studio engine", processorPath)
 			fmt.Printf("INFO  %-16s cookies mode %q, concurrency %d\n", "downloads", settings.Access.Mode, settings.Downloads.ConcurrentDownloads)
 		}
 		st.Close()
@@ -425,7 +439,7 @@ func doctor(args []string) int {
 		}
 	}
 	if !ok {
-		fmt.Println("\nSome checks failed. Install FFmpeg and FFprobe, or set their paths in Settings -> Engine.")
+		fmt.Println("\nSome checks failed. Install FFmpeg, FFprobe, and the Mediapump Rust processor, or set their paths in Settings -> Engine.")
 		return 1
 	}
 	fmt.Println("\nAll critical checks passed.")

@@ -532,7 +532,7 @@ func (r *downloadRunner) successOutput(ctx context.Context, req model.JobRequest
 	if r.library == nil {
 		return nil
 	}
-	root := config.ExpandPath(r.settings.Downloads.Directory)
+	root := config.ExpandPath(firstNonEmptyCLI(req.OutputRoot, r.downloadRoot()))
 	if !organizer.Within(root, result.FilePath, false) {
 		if !r.opts.quiet {
 			r.infof("Library: skipped because the file is outside %s", root)
@@ -602,8 +602,12 @@ func (r *downloadRunner) finalizeRequest(req *model.JobRequest) error {
 	if r.opts.flat {
 		req.Organization = nil
 		req.Destination = ""
+		req.FlatOutput = true
 	} else if req.Organization == nil {
 		req.Organization = append([]string{}, r.settings.Downloads.Organization...)
+	}
+	if strings.TrimSpace(req.OutputRoot) == "" {
+		req.OutputRoot = r.downloadRoot()
 	}
 	if req.Quality == "smart" && (req.Smart == nil || !req.Smart.Enabled) {
 		return errors.New("quality smart needs an enabled Smart rule in the selected profile")

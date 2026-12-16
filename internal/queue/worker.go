@@ -124,10 +124,14 @@ func (m *Manager) runJob(ctx context.Context, job model.Job, active *activeJob) 
 		return
 	}
 	organization := req.Organization
-	if len(organization) == 0 {
+	if !req.FlatOutput && len(organization) == 0 {
 		organization = settings.Downloads.Organization
 	}
-	outDir, err := organizer.DestinationDir(settings.Downloads.Directory, req, organization, time.Now())
+	outputRoot := strings.TrimSpace(req.OutputRoot)
+	if outputRoot == "" {
+		outputRoot = settings.Downloads.Directory
+	}
+	outDir, err := organizer.DestinationDir(outputRoot, req, organization, time.Now())
 	if err != nil {
 		m.handleFailure(job, active, access.Failure{
 			Code: "invalid_output", Message: "The download folder couldn't be resolved safely.",

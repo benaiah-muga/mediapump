@@ -1,9 +1,10 @@
 # Architecture
 
-Mediapump is two cooperating programs that ship together:
+Mediapump is three cooperating programs that ship together:
 
-1. **`mediapumpd`**: a Go daemon that owns durable state, the download queue, media processing, library metadata, the file browser, scheduling, and the HTTP API.
-2. **The PWA**: a React application built with Vite and served by the daemon from the same loopback origin. It is a control surface, not the engine.
+1. **`mediapumpd`**: a Go daemon that owns durable state, the download queue, scheduling, retries, library metadata, the file browser, and the HTTP API.
+2. **`mediapump-processor`**: a Rust sidecar that handles image processing, media analysis, waveform extraction, and video and audio project renders. It talks to the daemon through structured JSON and uses FFmpeg for codec-heavy work. On Windows, the Go process layer starts children suspended, assigns them to a kill-on-close Job Object, and resumes them so Rust and its FFmpeg children share one cancellation boundary.
+3. **The PWA**: a React application built with Vite and served by the daemon from the same loopback origin. It is a control surface, not the engine.
 
 This split is deliberate. A browser tab can be closed, crash, or run on a device that goes to sleep. A download that survives those events needs a process that does not. Keeping the engine in a local service also lets every part of the product share one SQLite database and one set of filesystem rules.
 
@@ -12,7 +13,8 @@ This split is deliberate. A browser tab can be closed, crash, or run on a device
 - One daemon process per data directory, enforced by a file lock (`flock`).
 - The daemon binds to loopback (default `127.0.0.1:8787`, or a saved or fallback loopback port). Non-loopback bind addresses are rejected. In automatic mode it uses the saved port when present, or the default otherwise. If that port is busy, it tries the next 12 loopback ports, then an ephemeral loopback port, and saves the effective port. An explicit address is strict unless `--auto-port` is passed.
 - The HTTP server and the embedded PWA share one origin. There is no CORS allowlist open to the internet and no separate frontend server in production.
-- Long-lived goroutines: queue scheduler and workers, conversion workers, monitor scheduler, health loop, SSE subscribers.
+- Long-lived goroutines: queue scheduler and workers, shared studio worker, monitor scheduler, health loop, SSE subscribers.
+- The Rust processor is started per job, receives one JSON request over standard input, emits JSON progress events on standard output, and is stopped with its process tree on pause, cancel, or shutdown.
 - The browser authenticates with a signed HttpOnly cookie; scripts may use a bearer token from the private data directory.
 - A login service can be installed per platform (`mediapumpd install-service`). It receives `--no-open` and a selected free loopback port.
 - The first successful startup opens the app in a browser when a desktop session is available and the `first-run-opened` marker is absent.
@@ -37,7 +39,9 @@ flowchart TB
         Library[library.Service]
         Media[media ffprobe + thumbnails]
         Files[files.Service]
-        Convert[convert.Service]
+        Studio[studio.Service]
+        Processor[Rust mediapump-processor]
+        FFmpeg[FFmpeg / FFprobe]
         Monitor[monitor.Service]
         Notify[notify.Service]
         Image[imageproxy.Cache]
@@ -52,7 +56,7 @@ flowchart TB
     HTTP --> Auth --> Queue
     HTTP --> Library
     HTTP --> Files
-    HTTP --> Convert
+    HTTP --> Studio
     HTTP --> Monitor
     HTTP --> Catalog
     HTTP --> Image
@@ -69,8 +73,10 @@ flowchart TB
     Library --> Store
     Files --> Store
     Files --> Disk
-    Convert --> Disk
-    Convert --> Library
+    Studio --> Processor
+    Studio --> FFmpeg
+    Studio --> Disk
+    Studio --> Library
     Monitor --> Catalog
     Monitor --> Queue
     Monitor --> Notify
@@ -88,7 +94,7 @@ flowchart TB
 | `cmd/mediapumpd` | CLI, flags, loopback validation, port fallback and persistence, first-run browser launch, single-instance lock, logging setup, signal handling, service installation, wiring and graceful shutdown. |
 | `internal/app` | Constructs the services, starts/stops background loops, and exposes the HTTP handler. |
 | `internal/httpapi` | chi router, authentication, CSRF, Host/Origin guards, JSON API, SSE, security headers, request size limits, strict JSON decoding, static PWA fallback. |
-| `internal/store` | SQLite access (modernc.org/sqlite, pure Go), schema migrations, settings, jobs, profiles, library records, collections, playlists, channels, sync runs, conversions, notifications. |
+| `internal/store` | SQLite access (modernc.org/sqlite, pure Go), schema migrations, settings, jobs, profiles, library records, collections, playlists, channels, sync runs, generalized studio/conversion jobs, versioned projects, notifications. |
 | `internal/queue` | Job validation and profile/default merging, scheduler loop, concurrency, pause/resume/cancel/retry, reordering, retry backoff with jitter, progress throttling, library ingest, notifications, recovery. |
 | `internal/engine` | Provider interface and native implementation: YouTube, TikTok, Instagram, and generic extraction; format selection; resumable HTTP downloads; FFmpeg merging, audio, subtitles, thumbnails, and metadata; diagnostics and tool resolution. |
 | `internal/selector` | Explicit format-ID validation and Smart Quality evaluation, including short-side portrait resolution. Actual format selection lives in the native engine. |
@@ -96,9 +102,10 @@ flowchart TB
 | `internal/access` | Cookie validation/storage, cookie loading for the native engine, failure classification, safe recommendations, status. |
 | `internal/catalog` | Analysis entry point for videos, playlists, and channels; download-state annotations; smart picks. |
 | `internal/library` | Ingest downloads and conversions, ffprobe metadata, thumbnails, subtitles, fingerprints, reconciliation, filesystem-to-library sync. |
-| `internal/media` | FFprobe parsing, fingerprints, thumbnail extraction, format labels, native metadata fields. |
+| `internal/media` | FFprobe parsing, image probing, fingerprints, video and image thumbnail extraction, format labels, native metadata fields. |
 | `internal/files` | Managed-root discovery, guarded list/search, folder create/rename/move/copy/delete, native open/reveal, symlink confinement, library path sync. |
-| `internal/convert` | Persistent FFmpeg conversion queue, modes/targets, progress, cancel/retry, output ingest, cleanup. |
+| `internal/studio` | Shared persistent processing queue, job validation, Rust protocol bridge, image and project operations, output staging, ingest, progress, pause/resume/cancel/retry, and the compatibility conversion API. |
+| `internal/process` | Process-group creation and termination for FFmpeg and the Rust sidecar on Unix and Windows. |
 | `internal/monitor` | Saved playlist sync, channel checks, filtering, auto-download, scheduling, history, notifications. |
 | `internal/notify` | Persisted in-app notifications, unread counts, setting gates, best-effort native desktop notifications. |
 | `internal/imageproxy` | Allowlisted platform image fetch with disk cache for YouTube, TikTok, and Instagram thumbnail hosts. |
@@ -142,7 +149,7 @@ The job request is a **snapshot** stored with the job. Editing settings or profi
 - It checks whether the download window allows new starts, whether the queue is paused, and how many concurrent slots remain.
 - It pulls runnable jobs ordered by priority and queue order, respecting scheduled start times and the download window.
 - A worker moves the job through `analyzing` → `downloading` → `processing` when those phases occur, with guarded SQL transitions.
-- Downloads are cancellable through a context; child process groups are stopped on pause, cancel, or daemon shutdown.
+- Downloads are cancellable through a context; child process trees are stopped on pause, cancel, or daemon shutdown.
 - On success: the output path is checked to be inside the resolved destination, the library ingests the file, the job is marked complete with its file ID, SSE events fire, and a notification may be created.
 - On failure: the access classifier assigns a stable code, a human message, and a remedy. Retryable failures with attempts remaining are scheduled with exponential backoff and jitter. Non-retryable failures become `failed`, `cancelled`, or a recovered state as appropriate.
 - Attempts, error details, downloaded bytes, progress, and stage are persisted so an interrupted daemon can recover queued work.
@@ -152,7 +159,7 @@ Pause and cancel use guarded state transitions. This is why a racing worker cann
 ### State machines (summary)
 
 - **Jobs:** `queued` → `analyzing` → `downloading` → `processing` → `completed`, with branches to `paused`, `failed`, `cancelled`, and retry rescheduling. `paused` can resume to queued/working depending on the durable store logic. Some short jobs can go straight to completed.
-- **Conversions:** `queued` → `running` → `completed`, with `failed`, `cancelled`, and retry paths.
+- **Studio jobs:** `queued` → `running` → `completed`, with `paused`, `failed`, `cancelled`, retry, and recovery paths. One table serves conversions, image edits, frame extraction, and project exports.
 - **Channels/playlists:** scheduled checks create sync runs; syncing records new items and optionally queues them based on per-item state.
 
 ## Persistence
@@ -164,16 +171,17 @@ SQLite is the single source of durable app state. JSON columns hold structured s
 | `settings` | The complete `Settings` document. |
 | `profiles` | Built-in and custom download profiles, with the profile config JSON. |
 | `jobs` | Requests, state, progress, attempts, errors, timestamps, output paths, optional file IDs. |
-| `library_files` | Media records, probe metadata, paths, fingerprint, subtitle JSON, tags, favorites, watch state. |
+| `library_files` | Media records, kind (video/audio/image), source and project links, probe metadata, paths, fingerprint, subtitle JSON, tags, favorites, watch state. |
 | `collections`, `collection_files` | User collections and membership. |
 | `playlists`, `playlist_items` | Saved playlists and local item state. |
 | `channels`, `channel_videos` | Monitored channels and detected uploads. |
 | `sync_runs` | Playlist/channel check history shared by both. |
-| `conversions` | Conversion requests and their state. |
+| `conversions` | Shared studio jobs: operation, input file IDs, config snapshot, output root, output paths, project link, stage, priority, and attempts. Older converter rows remain valid. |
+| `studio_projects`, `studio_project_versions` | Versioned JSON editor projects and their immutable history. |
 | `notifications` | Durable in-app notifications and read state. |
 | `schema_migrations` | Applied schema versions. |
 
-Migrations are applied inside a transaction. The current schema is version 1.
+Migrations are applied inside a transaction. The current schema is version 2, which generalizes conversions into studio jobs, adds image metadata and relationships to library files, and adds versioned editor projects.
 
 Media files remain plain files in managed folders; SQLite records point to them. Nothing is copied into a proprietary database. Removing a library record leaves the file unless the user explicitly deletes the file.
 
@@ -214,6 +222,7 @@ The client mirror is advisory. The worker's evaluation is authoritative. The eva
 - Folder names are sanitized for Windows, macOS, and Linux (reserved device names, illegal separators, trailing dots/spaces, length).
 - Filenames always include the stable video ID; templates without it receive a `[%(id)s]` suffix.
 - The destination directory is resolved inside the download root. Paths are required to stay within it, including after cleaning.
+- A review may choose a per-download absolute output root and a flat destination. The root is stored on the job request, validated as an absolute path, used by the organizer, and recorded on the ingested library item. `flatOutput` skips organization folder rules while still applying the explicit destination subfolder.
 - Per-profile destinations and channel destinations are validated as portable relative folders. Profiles with no organization inherit the global folder rules.
 
 ## Access and reliability
@@ -232,7 +241,7 @@ Screens and jobs surface these classifications instead of raw extractor output. 
 
 ### Ingest
 
-A finished download or conversion is probed with FFprobe, tagged with source metadata, fingerprinted, and marked with managed root + path. Thumbnail generation uses FFmpeg. Subtitle sidecars are discovered and recorded. Duplicate/date/channel facets are derived from library records.
+A finished download, conversion, image edit, frame extraction, or project export is probed with FFprobe (images use native image decoding first), tagged with source metadata, fingerprinted, and marked with managed root + path. Thumbnail generation uses FFmpeg. Subtitle sidecars are discovered and recorded. Duplicate/date/channel facets are derived from library records. Derived items store their source file and project IDs, and images are indexed with the same library machinery as video and audio.
 
 ### Reconcile
 
@@ -249,17 +258,65 @@ Reconcile walks managed roots, compares existing records, imports new media, upd
 
 ### Playback
 
-`GET /api/v1/library/{id}/stream` serves the local media file with Range support. The player element uses the browser's native controls. Subtitle sidecars are served as VTT-compatible responses and can be selected in the player. Missing files, unsupported codecs, and containers are explained with fallbacks rather than a blank player.
+`GET /api/v1/library/{id}/stream` serves the local media file with Range support. Video and audio use the browser's native player, images use a native image element, and subtitle sidecars are served as VTT-compatible responses. Missing files, unsupported codecs, and containers are explained with fallbacks rather than a blank player.
 
-## Conversion
+## Studio processing
 
-The converter accepts only library files that still exist. It validates the target, mode, bitrate, and height cap, then queues an FFmpeg job. Video modes:
+`internal/studio.Service` owns one persistent queue for conversions, image edits, batches, contact sheets, GIF and video frame extraction, and video and audio project exports. It accepts only library files that still exist, snapshots the request and config, and runs jobs concurrently up to the configured limit.
 
-- `copy`: container remux where possible.
-- `balanced`, `high`, `small`: re-encode choices with height caps.
-- Audio targets: lossy extraction with bitrate or lossless FLAC/WAV.
+The Go layer owns:
 
-Progress is parsed from FFmpeg output and pushed through SSE. The output is ingested into the library and linked from the conversion. Pausing/cancellation and retries operate on the same durable conversion record.
+- input and target validation, permissions, output-root containment, hidden per-job staging, final moves, and library ingest;
+- the durable job record, stage, progress throttling, pause/resume/cancel/retry/delete, priority ordering, SSE events, and notifications;
+- project snapshotting and versioning. A project export stores the current `Document` in the job config, so later edits cannot change an already queued job;
+- resolution of library file IDs and subtitle sidecars into absolute paths supplied to the Rust process.
+
+The Rust process handles:
+
+- conversions, image operations, contact sheets, GIF frame extraction, video frame extraction, waveform extraction, and analysis;
+- video project composition: one video track with trimmed/filtered clips, separate audio tracks, text and image overlays, subtitles, fades, and export encoding;
+- audio project composition: multiple tracks, clip trimming and effects, mixing, loudness normalization, and lossless or lossy export.
+
+### Rust protocol and trust boundary
+
+Each job starts `mediapump-processor` directly (never through a shell) with one JSON object on standard input:
+
+```json
+{
+  "operation": "image_edit",
+  "inputs": ["/absolute/source.png"],
+  "output": "/absolute/hidden-staging/result.webp",
+  "outputDir": null,
+  "config": { "outputFormat": "webp", "quality": 82 },
+  "assets": { "watermark-library-id": "/absolute/watermark.png" },
+  "ffmpeg": "/usr/bin/ffmpeg",
+  "ffprobe": "/usr/bin/ffprobe"
+}
+```
+
+The processor writes JSON events as lines on standard output: progress (`type`, `progress`, `speed`, `stage`), a final result (`output`, `outputs`, metadata, peaks), or an error. The Go worker reads the pipe before waiting for exit, keeps a bounded stderr tail, maps the process tree on cancel, and treats a missing result, a non-zero exit, or an error event as a failed job. Final output moves happen only after the processor succeeds and while cancellation is still impossible to race: the service holds its job lock for the final move and ingest.
+
+Filter-referenced files (subtitles, drawtext text, and bundled fonts) are copied to unique safe temp names, and FFmpeg runs with that temp directory as its working directory. Filtergraph values therefore contain only generated basenames instead of user paths. This keeps apostrophes and other path characters out of FFmpeg's two-level quoting rules. Video project subtitle tracks are shifted with setpts, rendered on a split branch, and overlaid only during their timeline range, which works with FFmpeg 4.4 as well as newer builds.
+
+The processor never receives the API token, cookies, browser sessions, or a shell. It receives media paths and FFmpeg paths. FFmpeg and FFprobe are resolved by the Go daemon from settings or `PATH` and passed explicitly. The processor is trusted local software, like FFmpeg itself; a compromised binary is outside the loopback API threat model.
+
+The processor is discovered from `MEDIAPUMP_PROCESSOR_PATH`, the Engine setting, beside the daemon binary, and then `PATH`. If it is missing, jobs fail with a clear engine message and the queue remains durable.
+
+### Images and frame extraction
+
+Image operations run in Rust with the `image` and `imageproc` crates: crop, resize with contain/cover/stretch, rotation and flips, color grade, grayscale/sepia, blur, sharpen, borders, rounded corners, padding, text overlays, image watermarks, and metadata preservation for JPEG, PNG, WebP, and TIFF. Batch jobs apply one preset to multiple images. Contact sheets and GIF frame extraction produce additional library items.
+
+The browser live preview is a local Canvas renderer for images, and native browser media for video and audio. It does not upload pixels to a third-party service. WASM was evaluated for the preview path and intentionally not added in v0.2.2: the preview only needs Canvas/media primitives, while Rust already owns the exact export pipeline. Adding a WASM image pipeline would duplicate the encoder and filter logic and grow the PWA for no local preview benefit.
+
+### Queue behavior
+
+The job record's `operation` selects the Rust operation. The `targetFormat` and `targetKind` are derived for display and API compatibility. The same queue implements:
+
+- video and audio `convert` jobs with codec, container, trim, speed, filter, watermark, subtitle, and audio replacement settings;
+- `image_edit`, `image_batch`, `image_collage`, `image_gif_frames`, and `extract_frames`;
+- `video_export` and `audio_export` from versioned project documents.
+
+Priority is applied before creation time for queued jobs. Pause and cancellation set a durable status and signal the processor process tree. Shutdown recovers running jobs to queued. Retry resets progress, output paths, and attempts. A failed job keeps its inputs and config snapshot so the user can retry without re-entering settings.
 
 ## Playlists and channels
 
@@ -314,7 +371,7 @@ Installation is browser-controlled. While the app runs in a browser tab, a persi
 
 ## Failure and recovery
 
-- On startup, interrupted jobs and conversions are recovered to a runnable state.
+- On startup, interrupted download jobs and studio jobs are recovered to a runnable state. Partial studio staging folders are removed before the job can be retried.
 - Jobs that cannot be retried keep their durable failure state and are visible in history.
 - If the daemon is down, the PWA shows connectivity state and reconnects with jittered backoff. Cached data remains visible where possible.
 - Disk-full, unavailable tools, missing cookie files, invalid settings, malformed input, truncated streams, and stalled bodies are mapped to actionable errors.
@@ -325,7 +382,7 @@ Installation is browser-controlled. While the app runs in a browser tab, a persi
 
 - **SQLite + files:** simple backup, no proprietary library format, easy to re-index. The tradeoff is that external file moves need reconcile.
 - **Single-loopback origin:** removes CORS complexity and makes the security model testable. The tradeoff is that remote access is not available yet.
-- **Go daemon + browser UI:** separate lifecycles and durable background processing. The tradeoff is more moving parts than a pure client-side downloader.
+- **Go daemon + Rust sidecar + browser UI:** Go owns durable state, scheduling, retries, library data, and the API; Rust owns image analysis, project renders, and FFmpeg orchestration; the browser owns the immediate Canvas/media preview. The tradeoff is a second local binary that must be packaged and discovered with the daemon.
 - **SSE over polling:** progress feels immediate and is cheap to fan out. The tradeoff is that the client must handle reconnect and health fallbacks, which it does.
 - **Provider interface:** extraction is isolated behind a small contract. The tradeoff is that platform-specific failure diagnostics still need careful classification.
 - **Prompt updates, no silent reload:** avoids interrupting work; the tradeoff is that users must accept updates.

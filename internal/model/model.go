@@ -1,6 +1,8 @@
 // Package model holds the domain types shared by Mediapump's daemon packages.
 package model
 
+import "encoding/json"
+
 const (
 	AppName    = "Mediapump"
 	APIVersion = 1
@@ -70,6 +72,8 @@ type JobRequest struct {
 	WriteInfoJSON    bool       `json:"writeInfoJson"`
 	FilenameTemplate string     `json:"filenameTemplate"`
 	Destination      string     `json:"destination"`
+	OutputRoot       string     `json:"outputRoot,omitempty"`
+	FlatOutput       bool       `json:"flatOutput,omitempty"`
 	Organization     []string   `json:"organization"`
 	Smart            *SmartRule `json:"smart,omitempty"`
 	Priority         int        `json:"priority"`
@@ -145,6 +149,8 @@ type ProfileConfig struct {
 	WriteInfoJSON    bool       `json:"writeInfoJson"`
 	FilenameTemplate string     `json:"filenameTemplate"`
 	Destination      string     `json:"destination"`
+	OutputRoot       string     `json:"outputRoot,omitempty"`
+	FlatOutput       bool       `json:"flatOutput,omitempty"`
 	Category         string     `json:"category"`
 	Organization     []string   `json:"organization"`
 	Smart            *SmartRule `json:"smart,omitempty"`
@@ -242,6 +248,9 @@ type SubtitleFile struct {
 type LibraryFile struct {
 	ID             string         `json:"id"`
 	JobID          string         `json:"jobId,omitempty"`
+	Kind           string         `json:"kind,omitempty"`
+	SourceFileID   string         `json:"sourceFileId,omitempty"`
+	ProjectID      string         `json:"projectId,omitempty"`
 	Path           string         `json:"path"`
 	Root           string         `json:"root"`
 	Title          string         `json:"title"`
@@ -397,24 +406,51 @@ type Notification struct {
 }
 
 type Conversion struct {
-	ID           string  `json:"id"`
-	SourceFileID string  `json:"sourceFileId"`
-	SourcePath   string  `json:"sourcePath"`
-	SourceTitle  string  `json:"sourceTitle"`
-	TargetFormat string  `json:"targetFormat"`
-	TargetKind   string  `json:"targetKind"` // video or audio
-	BitrateKbps  int     `json:"bitrateKbps"`
-	MaxHeight    int     `json:"maxHeight"`
-	Mode         string  `json:"mode"` // copy, balanced, high, small
-	OutputDir    string  `json:"outputDir"`
-	OutputPath   string  `json:"outputPath,omitempty"`
-	OutputFileID string  `json:"outputFileId,omitempty"`
-	Status       string  `json:"status"`
-	Progress     float64 `json:"progress"`
-	Speed        string  `json:"speed,omitempty"`
-	Error        string  `json:"error,omitempty"`
-	CreatedAt    string  `json:"createdAt"`
-	StartedAt    string  `json:"startedAt,omitempty"`
-	FinishedAt   string  `json:"finishedAt,omitempty"`
-	UpdatedAt    string  `json:"updatedAt"`
+	ID           string          `json:"id"`
+	SourceFileID string          `json:"sourceFileId"`
+	SourcePath   string          `json:"sourcePath"`
+	SourceTitle  string          `json:"sourceTitle"`
+	Operation    string          `json:"operation"`
+	InputFiles   []string        `json:"inputFiles,omitempty"`
+	Config       json.RawMessage `json:"config,omitempty"`
+	TargetFormat string          `json:"targetFormat"`
+	TargetKind   string          `json:"targetKind"` // video, audio, image, project
+	BitrateKbps  int             `json:"bitrateKbps"`
+	MaxHeight    int             `json:"maxHeight"`
+	Mode         string          `json:"mode"` // copy, balanced, high, small
+	OutputRoot   string          `json:"outputRoot,omitempty"`
+	OutputDir    string          `json:"outputDir"`
+	OutputPath   string          `json:"outputPath,omitempty"`
+	OutputPaths  []string        `json:"outputPaths,omitempty"`
+	OutputFileID string          `json:"outputFileId,omitempty"`
+	ProjectID    string          `json:"projectId,omitempty"`
+	Status       string          `json:"status"`
+	Stage        string          `json:"stage,omitempty"`
+	Progress     float64         `json:"progress"`
+	Speed        string          `json:"speed,omitempty"`
+	Priority     int             `json:"priority"`
+	Attempts     int             `json:"attempts"`
+	MaxAttempts  int             `json:"maxAttempts"`
+	Error        string          `json:"error,omitempty"`
+	CreatedAt    string          `json:"createdAt"`
+	StartedAt    string          `json:"startedAt,omitempty"`
+	FinishedAt   string          `json:"finishedAt,omitempty"`
+	UpdatedAt    string          `json:"updatedAt"`
+}
+
+type StudioProject struct {
+	ID        string          `json:"id"`
+	Kind      string          `json:"kind"`
+	Name      string          `json:"name"`
+	Version   int             `json:"version"`
+	Document  json.RawMessage `json:"document"`
+	CreatedAt string          `json:"createdAt"`
+	UpdatedAt string          `json:"updatedAt"`
+}
+
+type StudioProjectVersion struct {
+	ProjectID string          `json:"projectId"`
+	Version   int             `json:"version"`
+	Document  json.RawMessage `json:"document"`
+	CreatedAt string          `json:"createdAt"`
 }

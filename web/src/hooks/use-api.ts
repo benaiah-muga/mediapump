@@ -101,7 +101,41 @@ export function useChannel(id: string | undefined) {
 }
 
 export function useConversions() {
-  return useQuery({ queryKey: ["conversions"], queryFn: api.conversions.list, refetchInterval: 30_000 });
+  return useQuery({ queryKey: ["conversions"], queryFn: api.studio.jobs.list, refetchInterval: 30_000 });
+}
+
+export function useStudioCapabilities() {
+  return useQuery({ queryKey: ["studio", "capabilities"], queryFn: api.studio.capabilities, staleTime: 60_000 });
+}
+
+export function useStudioProjects(kind?: "video" | "audio" | "image") {
+  return useQuery({ queryKey: ["studio", "projects", kind ?? "all"], queryFn: () => api.studio.projects.list(kind), staleTime: 15_000 });
+}
+
+export function useStudioProject(id: string | undefined) {
+  return useQuery({
+    queryKey: ["studio", "project", id],
+    queryFn: () => api.studio.projects.get(id as string),
+    enabled: Boolean(id),
+  });
+}
+
+export function useWaveform(fileId: string | undefined, samples = 1200) {
+  return useQuery({
+    queryKey: ["studio", "waveform", fileId, samples],
+    queryFn: () => api.studio.waveform(fileId as string, samples),
+    enabled: Boolean(fileId),
+    staleTime: 60_000,
+  });
+}
+
+export function useFileListing(root: string | undefined, path: string, enabled = true) {
+  return useQuery({
+    queryKey: ["files", "list", root, path],
+    queryFn: () => api.files.list(root as string, path),
+    enabled: Boolean(root) && enabled,
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useNotifications() {

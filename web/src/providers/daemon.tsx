@@ -19,6 +19,7 @@ const EVENT_TYPES = [
   "job.updated",
   "job.removed",
   "queue.stats",
+  "queue.changed",
   "library.changed",
   "files.changed",
   "playlist.updated",
@@ -161,6 +162,9 @@ export function DaemonProvider({ children }: { children: React.ReactNode }) {
           break;
         case "queue.stats":
           applyStats(data);
+          break;
+        case "queue.changed":
+          scheduleInvalidation(["conversions"]);
           break;
         case "jobs.cleared":
           scheduleInvalidation(["jobs"]);

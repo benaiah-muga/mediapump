@@ -98,7 +98,7 @@ Common codes: `unauthorized`, `csrf_failed`, `invalid_host`, `invalid_origin`, `
   "uptimeSeconds": 42,
   "version": {
     "name": "Mediapump",
-    "version": "0.2.1",
+    "version": "0.2.2",
     "commit": "dev",
     "buildDate": "unknown",
     "apiVersion": 1,
@@ -118,7 +118,7 @@ Common codes: `unauthorized`, `csrf_failed`, `invalid_host`, `invalid_origin`, `
 
 Event names currently published by the daemon:
 
-`job.created`, `job.updated`, `job.removed`, `jobs.cleared`, `queue.stats`, `library.changed`, `files.changed`, `collections.updated`, `settings.updated`, `profiles.updated`, `playlist.updated`, `channel.updated`, `sync.finished`, `conversion.created`, `conversion.updated`, `engine.status`, `access.updated`, `notification.created`, `notifications.changed`.
+`job.created`, `job.updated`, `job.removed`, `jobs.cleared`, `queue.stats`, `queue.changed`, `library.changed`, `files.changed`, `collections.updated`, `settings.updated`, `profiles.updated`, `playlist.updated`, `channel.updated`, `sync.finished`, `conversion.created`, `conversion.updated`, `engine.status`, `access.updated`, `notification.created`, `notifications.changed`.
 
 Clients should treat payloads as invalidation hints. For example, `job.updated` includes a job snapshot, but the reliable source is a fresh `GET /jobs/{id}`; the PWA re-requests or updates its query cache accordingly.
 
@@ -137,7 +137,9 @@ Clients should treat payloads as invalidation hints. For example, `job.updated` 
 
 Cookie files are never returned to the browser. `/settings` and `/access` expose only presence, size, mode, browser/profile selection, and a safe message.
 
-Validation rules are enforced server-side and surfaced as `400 validation_error`. Examples: concurrency 1–16, retries 0–10, retry delay 1–300 seconds, organization tokens from the allowlist, at least one folder token, filename template ending in `.%(ext)s` without path separators, valid rate windows/days/clock values, valid browser/cookie mode, valid profile IDs, valid FFmpeg and FFprobe paths, relative converter output directory, and valid shortcut syntax.
+The `engine.processorPath` field optionally overrides the discovered Rust processor. The `converter.concurrency` field limits parallel studio jobs (1–16). The studio capabilities endpoint is the authoritative way to check which codecs and formats the installed engine can use.
+
+Validation rules are enforced server-side and surfaced as `400 validation_error`. Examples: concurrency 1–16, retries 0–10, retry delay 1–300 seconds, organization tokens from the allowlist, at least one folder token, filename template ending in `.%(ext)s` without path separators, valid rate windows/days/clock values, valid browser/cookie mode, valid profile IDs, valid FFmpeg, FFprobe, and Rust processor paths, processing concurrency 1–16, relative converter output directory, and valid shortcut syntax.
 
 `PUT /settings` returns the normalized stored settings, not necessarily the exact input. Preserve the response as your new draft.
 
@@ -239,6 +241,8 @@ An enabled Smart rule needs at least one of `maxFilesizeMB` and `maxHeight`. Emp
   "writeInfoJson": false,
   "filenameTemplate": "%(title)s [%(id)s].%(ext)s",
   "destination": "",
+  "outputRoot": "/home/name/Media",
+  "flatOutput": false,
   "organization": ["platform", "channel"],
   "category": "",
   "priority": 0,
@@ -251,6 +255,7 @@ An enabled Smart rule needs at least one of `maxFilesizeMB` and `maxHeight`. Emp
 Notes:
 
 - `applyProfile: true` copies the chosen profile config over the request before resolving defaults. The normal UI review sends explicit choices and uses `applyProfile: false`.
+- `outputRoot` is an optional absolute destination folder for this download. `flatOutput` skips organization folder rules while still applying `destination`. The chosen root is stored on the job and on the ingested library file.
 - `quality` accepts `best`, `smart`, or a height such as `720`. `smart` requires an enabled Smart rule and the worker re-evaluates against actual formats.
 - `container` is `mp4`, `webm`, `mkv`, or `original`; `audioFormat` is `mp3`, `m4a`, `opus`, `wav`, `flac`, or `original`.
 - `formatId` must be a safe source-format ID if provided; invalid IDs are rejected rather than interpolated.
@@ -351,7 +356,86 @@ Channel endpoints:
 
 Sync actions return run summaries with new item counts, queued counts, details, and errors. A failed check records its error and surfaces it on the channel/playlist without losing existing state. Existing uploads are recorded on first check; only future/new eligible uploads are auto-downloaded.
 
+## Studio jobs and projects
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/studio/jobs` | List shared studio jobs plus supported target specs. |
+| `POST` | `/studio/jobs` | Queue a conversion, image operation, frame extraction, or project export. |
+| `GET` | `/studio/jobs/{id}` | Get one job with status, progress, stage, and outputs. |
+| `POST` | `/studio/jobs/{id}/pause` | Pause a queued or running job. |
+| `POST` | `/studio/jobs/{id}/resume` | Resume a paused job. |
+| `POST` | `/studio/jobs/{id}/cancel` | Cancel a queued, running, or paused job. |
+| `POST` | `/studio/jobs/{id}/retry` | Retry a failed or cancelled job. |
+| `POST` | `/studio/jobs/reorder` | Set queue priority from an ordered list of job IDs. |
+| `DELETE` | `/studio/jobs/{id}` | Remove a terminal or paused job record. Outputs remain in the library. |
+| `GET` | `/studio/capabilities` | Report the Rust engine and available FFmpeg codecs and formats. |
+| `POST` | `/studio/waveform` | Decode a library file’s audio and return normalized peak data. |
+| `POST` | `/studio/import` | Import local media with `multipart/form-data` field `files`. Unsupported extensions and failed media probes are rejected. |
+
+`POST /studio/waveform` accepts `{ "fileId": "library-file-id", "samples": 1200 }` and returns `{ "peaks": [0.1, ...], "metadata": { "duration": ..., "sampleRate": ..., "channels": ... } }`. `GET /studio/capabilities` returns `{ "capabilities": { "ffmpeg": "...", "videoCodecs": {...}, "audioCodecs": {...}, "imageFormats": [...], "videoFormats": [...], "audioFormats": [...] } }`. Uploads are capped at 4 GB per file and are copied into the configured download folder under `Studio Imports/<date>/` before library ingest.
+
+Create body:
+
+```json
+{
+  "operation": "image_edit",
+  "fileIds": ["library-file-id"],
+  "outputRoot": null,
+  "outputDirectory": "Studio/Images",
+  "priority": 0,
+  "maxAttempts": 3,
+  "config": {
+    "outputFormat": "webp",
+    "quality": 82,
+    "width": 1280,
+    "texts": [
+      { "text": "Caption", "x": 0.05, "y": 0.85, "size": 42, "color": "#ffffff", "font": "sans", "align": "left" }
+    ]
+  }
+}
+```
+
+Operations:
+
+| Operation | Inputs | Behavior |
+| --- | --- | --- |
+| `convert` | One or more library files | Video or audio conversion with target format, preset, codecs, bitrate, resolution, trim, speed, filters, text watermark, subtitles, and audio replacement. |
+| `image_edit` | One image | Single image edit, frame, text, watermark, metadata, and format conversion. |
+| `image_batch` | One or more images | Apply the same image config to every input. |
+| `image_collage` | One or more images | Contact sheet using `columns`, `gap`, `cellSize`, and `background`. |
+| `image_gif_frames` | One GIF | Extract individual frames. |
+| `extract_frames` | One video or animated GIF | Extract still frames at `fps`, optionally capped by `maxFrames`. |
+| `video_export` | Saved video project | Render the project with its clips, tracks, overlays, subtitles, and export settings. |
+| `audio_export` | Saved audio project | Mix and encode the project’s audio tracks. |
+
+`outputRoot` is an optional absolute folder for this job. `outputDirectory` is relative to that root (or the configured download folder). Project operations require `projectId` and store the current project document in the job config at creation time. Config is a JSON object whose keys map to the Rust engine request; keys outside a given operation's schema are ignored. Jobs are durable, run under the processing concurrency limit, and publish `conversion.created`, `conversion.updated`, `queue.changed`, and `library.changed` events.
+
+The job record includes `operation`, `inputFiles`, `config`, `outputRoot`, `outputPaths`, `projectId`, `stage`, `priority`, and `attempts` fields in addition to the original conversion columns. `targetFormat` and `targetKind` remain for display and for the compatibility endpoints. Studio retries are manual: use `POST /studio/jobs/{id}/retry`. The stored `maxAttempts` value is a diagnostic ceiling for the queue and does not trigger automatic retries.
+
+### Studio projects
+
+Projects are versioned JSON documents for the Video Editor, Audio Editor, and Image Studio. Save creates version 1; each update creates the next immutable version.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/studio/projects` | List projects. Optional `kind` is `video`, `audio`, or `image`. |
+| `POST` | `/studio/projects` | Create a project with `kind`, `name`, and `document`. |
+| `GET` | `/studio/projects/{id}` | Get the current project document and version. |
+| `PUT` | `/studio/projects/{id}` | Save a new version and return the updated project. The project kind is immutable. |
+| `DELETE` | `/studio/projects/{id}` | Delete the project and its version history. |
+| `GET` | `/studio/projects/{id}/versions` | List immutable versions, newest first. |
+| `GET` | `/studio/projects/{id}/versions/{version}` | Fetch one version document. |
+
+A video project document contains `version`, `title`, `width`, `height`, `fps`, `background`, `clips`, `audioTracks`, `overlays`, and `subtitles`. An audio project contains `version`, `title`, `sampleRate`, `channels`, and `audioTracks`. An image project contains `version`, `mode`, `sourceFileId`, `sourceFileIds`, and `config`. The editors download and import the same JSON directly, and the History dialog restores a version into the editor without changing the source files.
+
+### Image library fields
+
+Library records can include `kind` (`video`, `audio`, or `image`), `sourceFileId`, and `projectId`. Existing image files use the same record type, thumbnails, tags, collections, and reconcile path as video and audio. `GET /library` accepts `kind` as a filter.
+
 ## Conversions
+
+The original converter API remains available as a compatibility surface over the shared studio queue. New code should use `/studio/jobs`.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -377,8 +461,8 @@ Create body:
 
 - Video targets: `mp4`, `webm`, `mkv`; modes `copy`, `balanced`, `high`, `small` (or empty for balanced). `copy` cannot resize; use a re-encode mode with resolution caps.
 - Audio targets: `mp3`, `m4a`, `wav`, `flac`, `opus`; mode is forced to audio.
-- `outputDirectory` is relative to the download directory. `bitrateKbps` is 64–320 for lossy formats and ignored for lossless ones. A source must exist in the library and not be missing.
-- The response is a conversion record with `status`, `progress`, `speed`, `error`, timestamps, and `outputPath`/`outputFileId` when complete.
+- `outputDirectory` is relative to the download directory. `bitrateKbps` is 64–320 for lossy formats and ignored for lossless ones. A source must exist in the library and not be missing. Image targets (`jpg`, `jpeg`, `png`, `webp`, `avif`, `bmp`, `tiff`, `ico`) are queued as image edits through the shared studio engine. HEIC, HEIF, and SVG remain library items that can be viewed and organized, but the Image Studio does not accept them as edit sources; the API rejects them with a validation error.
+- The response is a conversion record with `status`, `progress`, `speed`, `error`, timestamps, and `outputPath`/`outputFileId` when complete. The same row is visible in `/studio/jobs`, and pause, resume, priority, stage, project, and multi-output fields are available through the studio endpoints.
 
 ## Notifications
 
@@ -408,7 +492,7 @@ Export shape:
 {
   "format": "mediapump.config/v1",
   "exportedAt": "2026-12-15T12:00:00Z",
-  "appVersion": "0.2.1",
+  "appVersion": "0.2.2",
   "settings": { "...": "sanitized Settings" },
   "profiles": [ "... built-in and custom DownloadProfile records ..." ]
 }

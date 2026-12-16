@@ -48,6 +48,8 @@ export interface JobRequest {
   writeInfoJson: boolean;
   filenameTemplate: string;
   destination: string;
+  outputRoot?: string;
+  flatOutput?: boolean;
   organization: string[];
   smart?: SmartRule | null;
   priority: number;
@@ -216,6 +218,9 @@ export interface SubtitleFile {
 export interface LibraryFile {
   id: string;
   jobId?: string;
+  kind?: "video" | "audio" | "image" | string;
+  sourceFileId?: string;
+  projectId?: string;
   path: string;
   root: string;
   title: string;
@@ -375,17 +380,27 @@ export interface Conversion {
   sourceFileId: string;
   sourcePath: string;
   sourceTitle: string;
+  operation?: string;
+  inputFiles?: string[];
+  config?: Record<string, unknown>;
   targetFormat: string;
-  targetKind: "video" | "audio" | string;
+  targetKind: "video" | "audio" | "image" | string;
   bitrateKbps: number;
   maxHeight: number;
   mode: string;
+  outputRoot?: string;
   outputDir: string;
   outputPath?: string;
+  outputPaths?: string[];
   outputFileId?: string;
+  projectId?: string;
   status: "queued" | "running" | "completed" | "failed" | "cancelled" | string;
+  stage?: string;
   progress: number;
   speed?: string;
+  priority?: number;
+  attempts?: number;
+  maxAttempts?: number;
   error?: string;
   createdAt: string;
   startedAt?: string;
@@ -394,9 +409,70 @@ export interface Conversion {
 }
 
 export interface TargetSpec {
-  kind: "video" | "audio";
+  kind: "video" | "audio" | "image";
   ext: string;
   lossless: boolean;
+}
+
+export type StudioOperation =
+  "convert" | "image_edit" | "image_batch" | "image_collage" | "image_gif_frames" | "extract_frames" | "video_export" | "audio_export";
+
+export type StudioProjectKind = "video" | "audio" | "image";
+
+export interface StudioJobInput {
+  operation: StudioOperation;
+  fileIds?: string[];
+  projectId?: string;
+  config?: Record<string, unknown>;
+  outputRoot?: string;
+  outputDirectory?: string;
+  priority?: number;
+  title?: string;
+  maxAttempts?: number;
+}
+
+export interface StudioProject {
+  id: string;
+  kind: StudioProjectKind;
+  name: string;
+  version: number;
+  document: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StudioProjectVersion {
+  projectId: string;
+  version: number;
+  document: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface StudioCapabilities {
+  ffmpeg: string;
+  videoCodecs: Record<string, boolean>;
+  audioCodecs: Record<string, boolean>;
+  imageFormats: string[];
+  videoFormats: string[];
+  audioFormats: string[];
+}
+
+export interface StudioConversionResponse {
+  items: Conversion[];
+  formats: Record<string, TargetSpec>;
+}
+
+export interface WaveformResponse {
+  peaks: number[];
+  metadata: {
+    duration?: number;
+    sampleRate?: number;
+    channels?: number;
+  };
+}
+
+export interface StudioImportResponse {
+  items: LibraryFile[];
 }
 
 export interface RateWindow {
@@ -458,8 +534,8 @@ export interface Settings {
     conversionFailed: boolean;
   };
   access: { mode: string; browser: string; browserProfile: string };
-  engine: { ffmpegPath: string; ffprobePath: string };
-  converter: { outputDirectory: string; defaultVideoFormat: string; defaultAudioFormat: string };
+  engine: { ffmpegPath: string; ffprobePath: string; processorPath: string };
+  converter: { outputDirectory: string; defaultVideoFormat: string; defaultAudioFormat: string; concurrency: number };
   shortcuts: ShortcutBinding[];
 }
 

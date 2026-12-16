@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"github.com/benaiah-muga/mediapump/internal/config"
-	"github.com/benaiah-muga/mediapump/internal/convert"
 	"github.com/benaiah-muga/mediapump/internal/engine"
 	"github.com/benaiah-muga/mediapump/internal/monitor"
+	"github.com/benaiah-muga/mediapump/internal/studio"
 )
 
 func (a *Server) handleListPlaylists(w http.ResponseWriter, r *http.Request) {
@@ -266,16 +266,16 @@ func (a *Server) handleListConversions(w http.ResponseWriter, r *http.Request) {
 		a.handleServiceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "formats": convert.TargetFormats()})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "formats": studio.TargetFormats()})
 }
 
 func (a *Server) handleCreateConversion(w http.ResponseWriter, r *http.Request) {
-	var in convert.Params
+	var in studio.Params
 	if err := readJSON(w, r, &in, 128<<10); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_json", err.Error())
 		return
 	}
-	conv, err := a.convert.Create(r.Context(), in)
+	conv, err := a.studio.Create(r.Context(), in)
 	if err != nil {
 		a.handleServiceError(w, err)
 		return
@@ -293,7 +293,7 @@ func (a *Server) handleGetConversion(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Server) handleCancelConversion(w http.ResponseWriter, r *http.Request) {
-	conv, err := a.convert.Cancel(chiURLParam(r, "id"))
+	conv, err := a.studio.Cancel(chiURLParam(r, "id"))
 	if err != nil {
 		a.handleServiceError(w, err)
 		return
@@ -302,7 +302,7 @@ func (a *Server) handleCancelConversion(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *Server) handleRetryConversion(w http.ResponseWriter, r *http.Request) {
-	conv, err := a.convert.Retry(chiURLParam(r, "id"))
+	conv, err := a.studio.Retry(chiURLParam(r, "id"))
 	if err != nil {
 		a.handleServiceError(w, err)
 		return
@@ -311,7 +311,7 @@ func (a *Server) handleRetryConversion(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Server) handleDeleteConversion(w http.ResponseWriter, r *http.Request) {
-	if err := a.convert.Delete(chiURLParam(r, "id")); err != nil {
+	if err := a.studio.Delete(chiURLParam(r, "id")); err != nil {
 		a.handleServiceError(w, err)
 		return
 	}

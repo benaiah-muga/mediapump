@@ -27,6 +27,8 @@ import (
 var mediaExtensions = map[string]bool{
 	".mp4": true, ".mkv": true, ".webm": true, ".mov": true, ".m4v": true, ".avi": true, ".ts": true, ".3gp": true,
 	".mp3": true, ".m4a": true, ".opus": true, ".flac": true, ".wav": true, ".ogg": true, ".aac": true, ".wma": true,
+	".jpg": true, ".jpeg": true, ".png": true, ".webp": true, ".avif": true, ".gif": true, ".bmp": true,
+	".tiff": true, ".tif": true, ".heic": true, ".heif": true, ".ico": true, ".svg": true,
 }
 
 type Service struct {
@@ -42,6 +44,8 @@ func New(st *store.Store, paths config.Paths, log *slog.Logger) *Service {
 
 type ingestMeta struct {
 	JobID            string
+	SourceFileID     string
+	ProjectID        string
 	Path             string
 	Root             string
 	Title            string
@@ -70,6 +74,9 @@ func (s *Service) IngestDownload(ctx context.Context, job model.Job, res engine.
 		return nil, err
 	}
 	root := config.ExpandPath(st.Downloads.Directory)
+	if custom := strings.TrimSpace(job.Request.OutputRoot); custom != "" {
+		root = config.ExpandPath(custom)
+	}
 	if existing, err := s.store.FindLibraryFileByPath(res.FilePath); err == nil {
 		return existing, nil
 	} else if !store.IsNotFound(err) {
@@ -106,10 +113,52 @@ func (s *Service) IngestConverted(ctx context.Context, src model.LibraryFile, ou
 	}
 	title += " (converted)"
 	meta := ingestMeta{
-		Path: outputPath, Root: root, Title: title, Description: src.Description, Channel: src.Channel,
+		SourceFileID: src.ID, Path: outputPath, Root: root, Title: title, Description: src.Description, Channel: src.Channel,
 		ChannelID: src.ChannelID, Platform: src.Platform, PlaylistID: src.PlaylistID, PlaylistTitle: src.PlaylistTitle,
+		SourceURL: src.SourceURL, VideoID: src.VideoID, UploadDate: src.UploadDate,
 		Category: src.Category, Tags: appendUnique(src.Tags, "converted"), ThumbnailSrc: s.thumbnailSourceFor(src),
 		FallbackDuration: src.Duration,
+	}
+	return s.ingest(ctx, meta, st)
+}
+
+// IngestDerived adds a converted, edited, or project-rendered output and links it
+// back to its source library file and editor project.
+func (s *Service) IngestDerived(ctx context.Context, outputPath, root, title, sourceFileID, projectID string, tags []string) (*model.LibraryFile, error) {
+	if existing, err := s.store.FindLibraryFileByPath(outputPath); err == nil {
+		return existing, nil
+	} else if !store.IsNotFound(err) {
+		return nil, err
+	}
+	st, err := s.store.GetSettings()
+	if err != nil {
+		return nil, err
+	}
+	meta := ingestMeta{
+		Path: outputPath, Root: root, Title: title, SourceFileID: sourceFileID, ProjectID: projectID,
+		Tags: tags, Platform: platformForPath(outputPath), DownloadedAt: fileModTime(outputPath),
+	}
+	if sourceFileID != "" {
+		if src, err := s.store.GetLibraryFile(sourceFileID); err == nil {
+			if meta.Title == "" {
+				meta.Title = src.Title
+			}
+			meta.Description = src.Description
+			meta.Channel = src.Channel
+			meta.ChannelID = src.ChannelID
+			meta.Platform = firstNonEmpty(src.Platform, meta.Platform)
+			meta.PlaylistID = src.PlaylistID
+			meta.PlaylistTitle = src.PlaylistTitle
+			meta.Category = src.Category
+			meta.ThumbnailSrc = s.thumbnailSourceFor(*src)
+			meta.FallbackDuration = src.Duration
+			meta.SourceURL = src.SourceURL
+			meta.VideoID = src.VideoID
+			meta.UploadDate = src.UploadDate
+			for _, tag := range src.Tags {
+				meta.Tags = appendUnique(meta.Tags, tag)
+			}
+		}
 	}
 	return s.ingest(ctx, meta, st)
 }
@@ -121,8 +170,16 @@ func (s *Service) thumbnailSourceFor(src model.LibraryFile) string {
 	return ""
 }
 
+// IsMediaPath reports whether a path has a supported media extension.
+func IsMediaPath(path string) bool {
+	return mediaExtensions[strings.ToLower(filepath.Ext(path))]
+}
+
 // IngestExisting adds a media file discovered on disk to the library.
 func (s *Service) IngestExisting(ctx context.Context, path, root string) (*model.LibraryFile, error) {
+	if !IsMediaPath(path) {
+		return nil, fmt.Errorf("unsupported media type: %s", filepath.Ext(path))
+	}
 	if existing, err := s.store.FindLibraryFileByPath(path); err == nil {
 		return existing, nil
 	} else if !store.IsNotFound(err) {
@@ -131,6 +188,13 @@ func (s *Service) IngestExisting(ctx context.Context, path, root string) (*model
 	st, err := s.store.GetSettings()
 	if err != nil {
 		return nil, err
+	}
+	if media.IsImagePath(path) {
+		if _, probeErr := media.ProbeImage(ctx, st.Engine.FFprobePath, path); probeErr != nil {
+			return nil, fmt.Errorf("the file could not be read as an image: %w", probeErr)
+		}
+	} else if _, probeErr := media.Probe(ctx, st.Engine.FFprobePath, path); probeErr != nil {
+		return nil, fmt.Errorf("the file could not be read as media: %w", probeErr)
 	}
 	base := filepath.Base(path)
 	title := strings.TrimSuffix(base, filepath.Ext(base))
@@ -149,13 +213,22 @@ func (s *Service) ingest(ctx context.Context, meta ingestMeta, settings config.S
 	if info.IsDir() {
 		return nil, errors.New("media path is a directory")
 	}
-	probe, probeErr := media.Probe(ctx, settings.Engine.FFprobePath, meta.Path)
+	isImage := media.IsImagePath(meta.Path)
+	var probe media.ProbeResult
+	var probeErr error
+	if isImage {
+		probe, probeErr = media.ProbeImage(ctx, settings.Engine.FFprobePath, meta.Path)
+	} else {
+		probe, probeErr = media.Probe(ctx, settings.Engine.FFprobePath, meta.Path)
+	}
 	if probeErr != nil {
 		s.log.Warn("probe media", "file", meta.Path, "err", probeErr)
 	}
 	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(meta.Path)), ".")
+	kind := libraryKind(meta.Path, isImage, probe)
 	lib := model.LibraryFile{
-		ID: uuid.NewString(), JobID: meta.JobID, Path: meta.Path, Root: meta.Root,
+		ID: uuid.NewString(), JobID: meta.JobID, Kind: kind, SourceFileID: meta.SourceFileID, ProjectID: meta.ProjectID,
+		Path: meta.Path, Root: meta.Root,
 		Title: meta.Title, Description: meta.Description, Channel: meta.Channel, ChannelID: meta.ChannelID,
 		Platform: firstNonEmpty(meta.Platform, "YouTube"), Duration: probe.Duration,
 		Width: probe.Width, Height: probe.Height, FPS: probe.FPS, VideoCodec: probe.VideoCodec,
@@ -213,12 +286,20 @@ func (s *Service) ingest(ctx context.Context, meta ingestMeta, settings config.S
 			}
 		}
 	}
-	if thumbPath == "" && probe.HasVideo {
+	if thumbPath == "" {
 		dest := filepath.Join(s.thumbs, created.ID+".jpg")
-		if err := media.GenerateVideoThumbnail(ctx, settings.Engine.FFmpegPath, meta.Path, dest, lib.Duration); err == nil {
-			thumbPath = dest
-		} else {
-			s.log.Debug("generate thumbnail", "file", meta.Path, "err", err)
+		if isImage {
+			if err := media.GenerateImageThumbnail(ctx, settings.Engine.FFmpegPath, meta.Path, dest); err == nil {
+				thumbPath = dest
+			} else {
+				s.log.Debug("generate image thumbnail", "file", meta.Path, "err", err)
+			}
+		} else if probe.HasVideo {
+			if err := media.GenerateVideoThumbnail(ctx, settings.Engine.FFmpegPath, meta.Path, dest, lib.Duration); err == nil {
+				thumbPath = dest
+			} else {
+				s.log.Debug("generate thumbnail", "file", meta.Path, "err", err)
+			}
 		}
 	}
 	_ = thumbPath
@@ -540,4 +621,22 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	return os.Rename(tmp, dst)
+}
+
+func libraryKind(path string, isImage bool, probe media.ProbeResult) string {
+	if isImage {
+		return "image"
+	}
+	if probe.HasVideo {
+		return "video"
+	}
+	if probe.HasAudio {
+		return "audio"
+	}
+	switch strings.ToLower(strings.TrimPrefix(filepath.Ext(path), ".")) {
+	case "mp3", "m4a", "opus", "flac", "wav", "ogg", "aac", "wma":
+		return "audio"
+	default:
+		return "video"
+	}
 }

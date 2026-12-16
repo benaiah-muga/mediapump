@@ -6,13 +6,73 @@ on:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  processors:
+    name: Rust processor (${{ matrix.goos }}/${{ matrix.goarch }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            ext: ""
+          - os: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
+            ext: ""
+          - os: macos-15-intel
+            goos: darwin
+            goarch: amd64
+            ext: ""
+          - os: macos-15
+            goos: darwin
+            goarch: arm64
+            ext: ""
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+            ext: ".exe"
+          - os: windows-11-arm
+            goos: windows
+            goarch: arm64
+            ext: ".exe"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.91.0
+          components: rustfmt, clippy
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust/mediapump-processor -> target"
+
+      - name: Build processor
+        run: cargo build --release --manifest-path rust/mediapump-processor/Cargo.toml
+
+      - name: Upload processor artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: processor-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: rust/mediapump-processor/target/release/mediapump-processor${{ matrix.ext }}
+          if-no-files-found: error
+
   release:
     name: Build and publish
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    needs: processors
+    timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -36,17 +96,37 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
 
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.91.0
+          components: rustfmt, clippy
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust/mediapump-processor -> target"
+
       - name: Verify
         run: |
           go vet ./...
           go test ./...
+          cargo fmt --manifest-path rust/mediapump-processor/Cargo.toml --check
+          cargo clippy --manifest-path rust/mediapump-processor/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path rust/mediapump-processor/Cargo.toml
           cd web
           pnpm install --frozen-lockfile
           pnpm typecheck
           pnpm test
           pnpm build
 
-      - name: Build cross-platform binaries
+      - name: Download processor artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: processors
+          pattern: processor-*
+
+      - name: Build cross-platform daemon binaries
         env:
           VERSION: ${{ github.ref_name }}
         run: |
@@ -66,7 +146,7 @@ jobs:
               -o "$OUT" ./cmd/mediapumpd
           done
 
-      - name: Ensure zip is available
+      - name: Ensure archive tools are available
         run: |
           if ! command -v zip >/dev/null 2>&1; then
             sudo apt-get update
@@ -76,15 +156,39 @@ jobs:
       - name: Package artifacts
         run: |
           set -euo pipefail
-          cd dist
-          for file in mediapumpd-*; do
-            if [[ "$file" == *.exe ]]; then
-              base="${file%.exe}"
-              zip -q "${base}.zip" "$file"
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            EXT=""
+            if [ "$GOOS" = "windows" ]; then EXT=".exe"; fi
+            STAGE="dist/stage-${GOOS}-${GOARCH}"
+            mkdir -p "$STAGE"
+            cp "dist/mediapumpd-${GOOS}-${GOARCH}${EXT}" "$STAGE/mediapumpd${EXT}"
+            cp "processors/processor-${GOOS}-${GOARCH}/mediapump-processor${EXT}" "$STAGE/mediapump-processor${EXT}"
+            chmod 0755 "$STAGE/mediapump-processor${EXT}"
+            cp LICENSE "$STAGE/LICENSE"
+            cp rust/mediapump-processor/assets/DejaVu-LICENSE.txt "$STAGE/DejaVu-LICENSE.txt"
+            if [ "$GOOS" = "windows" ]; then
+              (cd "$STAGE" && zip -q -r "../mediapumpd-${GOOS}-${GOARCH}.zip" mediapumpd.exe mediapump-processor.exe LICENSE DejaVu-LICENSE.txt)
             else
-              tar -czf "${file}.tar.gz" "$file"
+              tar -czf "dist/mediapumpd-${GOOS}-${GOARCH}.tar.gz" -C "$STAGE" mediapumpd mediapump-processor LICENSE DejaVu-LICENSE.txt
             fi
+            rm -rf "$STAGE"
           done
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            VERIFY="dist/verify-${GOOS}-${GOARCH}"
+            rm -rf "$VERIFY"
+            mkdir -p "$VERIFY"
+            tar -xzf "dist/mediapumpd-${GOOS}-${GOARCH}.tar.gz" -C "$VERIFY"
+            test -x "$VERIFY/mediapumpd"
+            test -x "$VERIFY/mediapump-processor"
+            test -f "$VERIFY/LICENSE"
+            test -f "$VERIFY/DejaVu-LICENSE.txt"
+            rm -rf "$VERIFY"
+          done
+          cd dist
           sha256sum *.tar.gz *.zip > checksums.txt
 
       - name: Publish GitHub release

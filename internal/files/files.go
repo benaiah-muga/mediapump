@@ -94,6 +94,8 @@ type MoveCopyResult struct {
 var mediaExt = map[string]string{
 	".mp4": "video", ".mkv": "video", ".webm": "video", ".mov": "video", ".m4v": "video", ".avi": "video", ".ts": "video", ".3gp": "video",
 	".mp3": "audio", ".m4a": "audio", ".opus": "audio", ".flac": "audio", ".wav": "audio", ".ogg": "audio", ".aac": "audio", ".wma": "audio",
+	".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image", ".avif": "image", ".gif": "image", ".bmp": "image",
+	".tiff": "image", ".tif": "image", ".heic": "image", ".heif": "image", ".ico": "image", ".svg": "image",
 }
 
 var sidecarExt = map[string]bool{
@@ -103,6 +105,7 @@ var sidecarExt = map[string]bool{
 var openableExt = map[string]bool{
 	".mp4": true, ".mkv": true, ".webm": true, ".mov": true, ".m4v": true, ".mp3": true, ".m4a": true, ".opus": true, ".flac": true,
 	".wav": true, ".ogg": true, ".vtt": true, ".srt": true, ".jpg": true, ".jpeg": true, ".png": true, ".webp": true,
+	".avif": true, ".gif": true, ".bmp": true, ".tiff": true, ".tif": true, ".ico": true,
 }
 
 func (s *Service) allowedRoots() (map[string]bool, error) {

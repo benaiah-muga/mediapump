@@ -75,7 +75,7 @@ export function Sidebar({ status, version, activeCount }: SidebarProps) {
               <p className="truncate text-[11px] font-medium text-foreground">
                 {online ? "Daemon online" : status === "reconnecting" ? "Reconnecting" : "Daemon offline"}
               </p>
-              <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">v{version ?? "0.2.1"} · local only</p>
+              <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">v{version ?? "0.2.2"} · local only</p>
             </div>
           </div>
         </div>

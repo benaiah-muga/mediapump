@@ -238,7 +238,7 @@ export function AppShell() {
               <SidebarNav activeCount={activeCount} onNavigate={() => setMobileNavOpen(false)} />
               <div className="border-t border-border/70 p-4">
                 <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
-                  {status === "online" ? "Daemon online" : "Reconnecting to daemon"} · v{health?.version.version ?? "0.2.1"}
+                  {status === "online" ? "Daemon online" : "Reconnecting to daemon"} · v{health?.version.version ?? "0.2.2"}
                 </p>
               </div>
             </DialogContent>

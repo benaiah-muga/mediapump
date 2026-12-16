@@ -1,12 +1,12 @@
 import * as React from "react";
-import { Film, ImageOff, Music2 } from "lucide-react";
+import { Film, Image as ImageIcon, ImageOff, Music2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface ThumbnailProps {
   src?: string;
   alt: string;
   className?: string;
-  kind?: "video" | "audio" | "any";
+  kind?: "video" | "audio" | "image" | "any";
   rounded?: boolean;
   eager?: boolean;
 }
@@ -17,7 +17,7 @@ interface ThumbnailProps {
  */
 export function Thumbnail({ src, alt, className, kind = "video", rounded = true, eager = false }: ThumbnailProps) {
   const [failed, setFailed] = React.useState(false);
-  const Icon = kind === "audio" ? Music2 : failed && src ? ImageOff : Film;
+  const Icon = kind === "audio" ? Music2 : kind === "image" ? (failed && src ? ImageOff : ImageIcon) : failed && src ? ImageOff : Film;
   React.useEffect(() => setFailed(false), [src]);
 
   return (

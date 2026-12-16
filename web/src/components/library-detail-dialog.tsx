@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowRightLeft, Copy, ExternalLink, FolderOpen, Loader2, PlayCircle, Save, Star, Trash2 } from "lucide-react";
+import { AlertTriangle, Copy, ExternalLink, FolderOpen, Loader2, PlayCircle, Save, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError, api, libraryStreamUrl, librarySubtitleUrl, libraryThumbnailUrl } from "@/api";
 import { Badge } from "@/components/ui/badge";
@@ -29,11 +29,12 @@ function relativeToRoot(file: LibraryFile): string {
   return file.path.slice(root.length).replace(/^[\\/]+/, "");
 }
 
-function hasVideoTrack(file: LibraryFile): boolean {
-  if ((file.width ?? 0) > 0 || (file.height ?? 0) > 0) return true;
-  const codec = (file.videoCodec ?? "").toLowerCase();
-  if (codec && codec !== "none") return true;
-  return !["mp3", "m4a", "opus", "flac", "wav", "ogg", "aac"].includes((file.container ?? "").toLowerCase());
+function fileKind(file: LibraryFile): "video" | "audio" | "image" {
+  if (file.kind === "video" || file.kind === "audio" || file.kind === "image") return file.kind;
+  const container = (file.container ?? "").toLowerCase();
+  if (["jpg", "jpeg", "png", "webp", "avif", "gif", "bmp", "tiff", "tif", "ico"].includes(container)) return "image";
+  if (["mp3", "m4a", "opus", "flac", "wav", "ogg", "aac"].includes(container) && !file.width) return "audio";
+  return "video";
 }
 
 export function LibraryDetailDialog({ fileId, onOpenChange }: LibraryDetailDialogProps) {
@@ -98,7 +99,9 @@ function LibraryDetailContent({ file, collections, onClose }: { file: LibraryFil
   );
   const [busy, setBusy] = React.useState<string | null>(null);
   const [confirm, setConfirm] = React.useState<"record" | "file" | null>(null);
-  const video = hasVideoTrack(file);
+  const kind = fileKind(file);
+  const video = kind === "video";
+  const image = kind === "image";
   const rel = relativeToRoot(file);
   const subtitleTracks = file.subtitleFiles ?? [];
 
@@ -231,7 +234,7 @@ function LibraryDetailContent({ file, collections, onClose }: { file: LibraryFil
     <div className="space-y-5">
       <DialogHeader className="pr-8">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={video ? "secondary" : "outline"}>{video ? "Video" : "Audio"}</Badge>
+          <Badge variant={video ? "secondary" : "outline"}>{image ? "Image" : video ? "Video" : "Audio"}</Badge>
           {file.favorite && (
             <Badge variant="brand">
               <Star className="size-3" /> Favorite
@@ -263,18 +266,21 @@ function LibraryDetailContent({ file, collections, onClose }: { file: LibraryFil
         <div className="flex items-start gap-3 rounded-lg border border-warning/30 bg-warning/[0.06] p-4">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
           <div className="min-w-0">
-            <p className="text-sm font-medium text-foreground">This browser can't play this format</p>
+            <p className="text-sm font-medium text-foreground">
+              {image ? "This image couldn't be displayed" : "This browser can't play this format"}
+            </p>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              The container or codecs may not be supported by your browser's media engine. Open it in your default player, or convert it to
-              MP4 for in-app playback.
+              {image
+                ? "The image may be unavailable or use a format this browser doesn't support. Open it in your default app or edit it in Image Studio."
+                : "The container or codecs may not be supported by your browser's media engine. Open it in your default player, or convert it to MP4 for in-app playback."}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <Button type="button" variant="outline" size="sm" onClick={() => void openNative("open")}>
                 <ExternalLink /> Open in default player
               </Button>
               <Button asChild variant="outline" size="sm">
-                <Link to={`/converter?file=${file.id}`} onClick={onClose}>
-                  <ArrowRightLeft /> Convert to MP4
+                <Link to={image ? `/studio/image?file=${file.id}` : `/converter?file=${file.id}`} onClick={onClose}>
+                  {image ? "Edit in Image Studio" : "Convert to MP4"}
                 </Link>
               </Button>
             </div>
@@ -282,7 +288,14 @@ function LibraryDetailContent({ file, collections, onClose }: { file: LibraryFil
         </div>
       ) : (
         <div className="relative overflow-hidden rounded-lg border border-border/80 bg-black">
-          {video ? (
+          {image ? (
+            <img
+              src={libraryStreamUrl(file.id)}
+              alt={file.title}
+              className="max-h-[70vh] w-full bg-black object-contain"
+              onError={() => setMediaError(true)}
+            />
+          ) : video ? (
             <video
               ref={(node) => {
                 mediaRef.current = node;
@@ -333,7 +346,7 @@ function LibraryDetailContent({ file, collections, onClose }: { file: LibraryFil
         </div>
       )}
 
-      {!file.missing && (video || subtitleTracks.length > 0) && (
+      {!file.missing && (video || (!image && subtitleTracks.length > 0)) && (
         <div className="flex flex-wrap items-center gap-4 rounded-md border border-border/70 bg-muted/20 px-3 py-2.5">
           <div className="flex items-center gap-2">
             <Label htmlFor={`speed-${file.id}`} className="text-[11px] text-muted-foreground">
@@ -386,15 +399,17 @@ function LibraryDetailContent({ file, collections, onClose }: { file: LibraryFil
           <dl className="grid grid-cols-[92px_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
             <Detail label="Format" value={file.formatLabel || file.container?.toUpperCase() || "Unknown"} />
             <Detail
-              label="Resolution"
+              label={image ? "Dimensions" : "Resolution"}
               value={
                 file.width && file.height
-                  ? `${file.width} × ${file.height}${file.fps ? ` · ${file.fps.toFixed(2)} fps` : ""}`
-                  : "Audio only"
+                  ? `${file.width} × ${file.height}${file.fps && !image ? ` · ${file.fps.toFixed(2)} fps` : ""}`
+                  : image
+                    ? "Unknown"
+                    : "Audio only"
               }
             />
-            <Detail label="Codecs" value={[file.videoCodec, file.audioCodec].filter(Boolean).join(" / ") || "Unknown"} />
-            <Detail label="Duration" value={formatDuration(file.duration)} />
+            <Detail label="Codecs" value={image ? "Image" : [file.videoCodec, file.audioCodec].filter(Boolean).join(" / ") || "Unknown"} />
+            {!image && <Detail label="Duration" value={formatDuration(file.duration)} />}
             <Detail label="Size" value={formatBytes(file.size)} />
             <Detail label="Added" value={formatDateTime(file.downloadedAt)} />
             {file.uploadDate && <Detail label="Uploaded" value={file.uploadDate} />}
@@ -457,8 +472,8 @@ function LibraryDetailContent({ file, collections, onClose }: { file: LibraryFil
               <FolderOpen /> Show in folder
             </Button>
             <Button asChild variant="ghost" size="sm">
-              <Link to={`/converter?file=${file.id}`} onClick={onClose}>
-                <ArrowRightLeft /> Convert…
+              <Link to={image ? `/studio/image?file=${file.id}` : `/converter?file=${file.id}`} onClick={onClose}>
+                {image ? "Edit in Image Studio" : "Convert…"}
               </Link>
             </Button>
           </div>

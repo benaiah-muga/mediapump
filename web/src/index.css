@@ -174,6 +174,81 @@
   }
 }
 
+/* Native modal dialog and progress styles for the studio surfaces. */
+dialog.studio-dialog {
+  color-scheme: inherit;
+}
+dialog.studio-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog.studio-dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog.studio-dialog::backdrop {
+  background: rgb(0 0 0 / 0.68);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.studio-progress {
+  appearance: none;
+  border: 0 solid;
+  overflow: clip;
+  border-radius: 9999px;
+  background: hsl(var(--muted));
+}
+.studio-progress::-webkit-progress-bar {
+  background: transparent;
+}
+.studio-progress::-webkit-progress-value {
+  background: hsl(var(--brand));
+  border-radius: 9999px;
+  transition: inline-size 0.3s;
+}
+.studio-progress::-moz-progress-bar {
+  background: hsl(var(--brand));
+  border-radius: 9999px;
+  transition: inline-size 0.3s;
+}
+.studio-progress:indeterminate {
+  animation: studio-progress-pulse 1.4s ease-in-out infinite;
+}
+@keyframes studio-progress-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.studio-canvas-checker {
+  background-color: hsl(var(--muted));
+  background-image:
+    linear-gradient(45deg, hsl(var(--foreground) / 0.06) 25%, transparent 25%),
+    linear-gradient(-45deg, hsl(var(--foreground) / 0.06) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, hsl(var(--foreground) / 0.06) 75%),
+    linear-gradient(-45deg, transparent 75%, hsl(var(--foreground) / 0.06) 75%);
+  background-size: 18px 18px;
+  background-position:
+    0 0,
+    0 9px,
+    9px -9px,
+    -9px 0;
+}
+.studio-waveform {
+  background: hsl(var(--muted) / 0.45);
+}
+.studio-timeline-grid {
+  background-image: repeating-linear-gradient(
+    to right,
+    hsl(var(--border) / 0.55) 0,
+    hsl(var(--border) / 0.55) 1px,
+    transparent 1px,
+    transparent var(--timeline-step, 80px)
+  );
+}
 @keyframes shimmer {
   0% {
     background-position: 200% 0;

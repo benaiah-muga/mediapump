@@ -41,6 +41,12 @@ const VIEWS = [
   { key: "duplicates", label: "Duplicates" },
 ] as const;
 
+const MEDIA_TYPES = [
+  { value: "video", label: "Video" },
+  { value: "audio", label: "Audio" },
+  { value: "image", label: "Images" },
+] as const;
+
 const SORTS = [
   { value: "downloaded_desc", label: "Newest first", sort: "downloaded_at", order: "desc" },
   { value: "downloaded_asc", label: "Oldest first", sort: "downloaded_at", order: "asc" },
@@ -53,7 +59,10 @@ type ViewKey = (typeof VIEWS)[number]["key"];
 type SortKey = (typeof SORTS)[number]["value"];
 type BulkDialog = "collection" | "remove" | "delete" | null;
 
-function fileKind(file: LibraryFile): "video" | "audio" {
+function fileKind(file: LibraryFile): "video" | "audio" | "image" {
+  if (file.kind === "video" || file.kind === "audio" || file.kind === "image") return file.kind;
+  if (["jpg", "jpeg", "png", "webp", "avif", "gif", "bmp", "tiff", "tif", "ico"].includes((file.container ?? "").toLowerCase()))
+    return "image";
   return ["mp3", "m4a", "opus", "flac", "wav", "ogg", "aac"].includes((file.container ?? "").toLowerCase()) && !file.width
     ? "audio"
     : "video";
@@ -75,6 +84,7 @@ export default function LibraryPage() {
   const debouncedSearch = useDebouncedValue(search, 250);
   const [view, setView] = React.useState<ViewKey>("all");
   const [sort, setSort] = React.useState<SortKey>("downloaded_desc");
+  const [kind, setKind] = React.useState("");
   const [channel, setChannel] = React.useState("");
   const [category, setCategory] = React.useState("");
   const [tag, setTag] = React.useState("");
@@ -105,19 +115,20 @@ export default function LibraryPage() {
       view: view === "all" ? undefined : view,
       sort: sortSpec.sort,
       order: sortSpec.order,
+      kind: kind || undefined,
       channel: channel || undefined,
       category: category || undefined,
       tag: tag || undefined,
       collectionId: collectionId || undefined,
       limit: 200,
     }),
-    [debouncedSearch, view, sortSpec, channel, category, tag, collectionId],
+    [debouncedSearch, view, sortSpec, kind, channel, category, tag, collectionId],
   );
 
   const { data, isLoading, isFetching, isError, refetch } = useLibrary(params);
   const items = data?.items ?? [];
   const facets = data?.facets;
-  const hasFilters = Boolean(debouncedSearch.trim() || channel || category || tag || collectionId || view !== "all");
+  const hasFilters = Boolean(debouncedSearch.trim() || kind || channel || category || tag || collectionId || view !== "all");
 
   React.useEffect(() => {
     if (!data) return;
@@ -129,6 +140,7 @@ export default function LibraryPage() {
 
   const clearFilters = () => {
     setSearch("");
+    setKind("");
     setChannel("");
     setCategory("");
     setTag("");
@@ -380,7 +392,15 @@ export default function LibraryPage() {
             </Button>
           </div>
         </div>
-        <div className="grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-2 lg:grid-cols-5">
+          <FilterSelect
+            id={`${ids}-kind`}
+            label="Media type"
+            value={kind}
+            onChange={setKind}
+            options={[...MEDIA_TYPES]}
+            allLabel="All media"
+          />
           <FilterSelect
             id={`${ids}-channel`}
             label="Channel"
@@ -743,6 +763,7 @@ function SelectBox({ checked, onChange, label }: { checked: boolean; onChange: (
 function FileBadges({ file }: { file: LibraryFile }) {
   return (
     <>
+      {fileKind(file) === "image" && <Badge variant="outline">Image</Badge>}
       {file.favorite && (
         <Badge variant="brand">
           <Star className="size-3" /> Favorite

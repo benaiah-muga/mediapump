@@ -9,6 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"os"
 	"os/exec"
@@ -16,6 +20,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/tiff"
+	_ "golang.org/x/image/webp"
 
 	"github.com/benaiah-muga/mediapump/internal/engine"
 )
@@ -277,6 +285,79 @@ func GenerateVideoThumbnail(ctx context.Context, ffmpegPath, input, output strin
 			return fmt.Errorf("thumbnail: %s", msg)
 		}
 		return fmt.Errorf("thumbnail: %w", err)
+	}
+	return os.Rename(tmp, output)
+}
+
+var imageExtensions = map[string]bool{
+	".jpg": true, ".jpeg": true, ".png": true, ".webp": true, ".avif": true, ".gif": true,
+	".bmp": true, ".tiff": true, ".tif": true, ".heic": true, ".heif": true, ".ico": true, ".svg": true,
+}
+
+// IsImagePath reports whether a path has a supported still-image extension.
+func IsImagePath(path string) bool {
+	return imageExtensions[strings.ToLower(filepath.Ext(path))]
+}
+
+// ProbeImage extracts still-image dimensions. It uses Go's native decoders
+// first and falls back to FFprobe for formats such as AVIF or HEIC.
+func ProbeImage(ctx context.Context, ffprobePath, filePath string) (ProbeResult, error) {
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(filePath), "."))
+	res := ProbeResult{Container: ext, FormatLabel: strings.ToUpper(ext)}
+	if info, err := os.Stat(filePath); err == nil {
+		res.Size = info.Size()
+	}
+	if f, err := os.Open(filePath); err == nil {
+		cfg, _, decodeErr := image.DecodeConfig(f)
+		_ = f.Close()
+		if decodeErr == nil && cfg.Width > 0 && cfg.Height > 0 {
+			res.Width, res.Height = cfg.Width, cfg.Height
+			return res, nil
+		}
+	}
+	bin := engine.ResolveTool(ffprobePath, "ffprobe")
+	if bin == "" {
+		return res, errors.New("image dimensions could not be read and ffprobe was not found")
+	}
+	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, bin, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", filePath)
+	out, err := cmd.Output()
+	if err != nil {
+		return res, fmt.Errorf("probe image: %w", err)
+	}
+	parts := strings.Split(strings.TrimSpace(string(out)), ",")
+	if len(parts) >= 2 {
+		res.Width, _ = strconv.Atoi(strings.TrimSpace(parts[0]))
+		res.Height, _ = strconv.Atoi(strings.TrimSpace(parts[1]))
+	}
+	if res.Width <= 0 || res.Height <= 0 {
+		return res, errors.New("image dimensions were not available")
+	}
+	return res, nil
+}
+
+// GenerateImageThumbnail renders a still image to a cached JPEG preview.
+func GenerateImageThumbnail(ctx context.Context, ffmpegPath, input, output string) error {
+	bin := engine.ResolveTool(ffmpegPath, "ffmpeg")
+	if bin == "" {
+		return errors.New("ffmpeg was not found")
+	}
+	if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil {
+		return err
+	}
+	tmp := output + ".tmp.jpg"
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, bin, "-hide_banner", "-loglevel", "error", "-y",
+		"-i", input, "-frames:v", "1", "-vf", "scale='min(720,iw)':-2", "-q:v", "4", tmp)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		_ = os.Remove(tmp)
+		msg := strings.TrimSpace(string(out))
+		if msg != "" {
+			return fmt.Errorf("image thumbnail: %s", msg)
+		}
+		return fmt.Errorf("image thumbnail: %w", err)
 	}
 	return os.Rename(tmp, output)
 }

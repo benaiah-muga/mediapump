@@ -13,6 +13,10 @@ const PlaylistsPage = React.lazy(() => import("@/pages/playlists"));
 const LibraryPage = React.lazy(() => import("@/pages/library"));
 const ChannelsPage = React.lazy(() => import("@/pages/channels"));
 const ConverterPage = React.lazy(() => import("@/pages/converter"));
+const StudioImagePage = React.lazy(() => import("@/pages/studio-image"));
+const StudioVideoPage = React.lazy(() => import("@/pages/studio-video"));
+const StudioAudioPage = React.lazy(() => import("@/pages/studio-audio"));
+const StudioQueuePage = React.lazy(() => import("@/pages/studio-queue"));
 const SubtitlesPage = React.lazy(() => import("@/pages/subtitles"));
 const HistoryPage = React.lazy(() => import("@/pages/history"));
 const EnginePage = React.lazy(() => import("@/pages/engine"));
@@ -190,6 +194,10 @@ export default function App() {
           <Route path="library" element={<LibraryPage />} />
           <Route path="channels" element={<ChannelsPage />} />
           <Route path="converter" element={<ConverterPage />} />
+          <Route path="studio/image" element={<StudioImagePage />} />
+          <Route path="studio/video" element={<StudioVideoPage />} />
+          <Route path="studio/audio" element={<StudioAudioPage />} />
+          <Route path="studio/queue" element={<StudioQueuePage />} />
           <Route path="subtitles" element={<SubtitlesPage />} />
           <Route path="history" element={<HistoryPage />} />
           <Route path="engine" element={<EnginePage />} />

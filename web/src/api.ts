@@ -27,9 +27,17 @@ import type {
   Settings,
   SettingsEnvelope,
   StorageOverview,
+  StudioCapabilities,
+  StudioConversionResponse,
+  StudioImportResponse,
+  StudioJobInput,
+  StudioProject,
+  StudioProjectKind,
+  StudioProjectVersion,
   SubtitlesResponse,
   SyncRun,
   TargetSpec,
+  WaveformResponse,
 } from "@/types";
 
 const BASE = "/api/v1";
@@ -134,6 +142,53 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     throw error;
   }
   return payload as T;
+}
+
+/**
+ * Import local media with an upload progress indicator. fetch() cannot report
+ * upload progress, so this one operation uses XMLHttpRequest.
+ */
+export function uploadStudioFiles(files: File[], onProgress?: (fraction: number) => void): Promise<StudioImportResponse> {
+  return new Promise((resolve, reject) => {
+    const form = new FormData();
+    for (const file of files) form.append("files", file, file.name);
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${BASE}/studio/import`);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader("Accept", "application/json");
+    xhr.setRequestHeader(CSRF_HEADER, "1");
+    xhr.responseType = "text";
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress?.(event.loaded / event.total);
+    };
+    xhr.onprogress = () => onProgress?.(1);
+    xhr.onerror = () => reject(networkError());
+    xhr.onabort = () => reject(new ApiError(0, { code: "upload_aborted", message: "The upload was cancelled." }));
+    xhr.onload = () => {
+      let payload: unknown;
+      try {
+        payload = xhr.responseText ? JSON.parse(xhr.responseText) : undefined;
+      } catch {
+        payload = undefined;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(payload as StudioImportResponse);
+        return;
+      }
+      const raw = (payload && typeof payload === "object" && "error" in payload
+        ? (payload as { error: ApiErrorShape }).error
+        : undefined) ?? {
+        code: "upload_failed",
+        message: xhr.status ? `The daemon returned HTTP ${xhr.status}.` : "The daemon didn't accept the upload.",
+      };
+      const error = new ApiError(xhr.status, raw, payload);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("mediapump:api-error", { detail: error }));
+      }
+      reject(error);
+    };
+    xhr.send(form);
+  });
 }
 
 function qs(params: Record<string, string | number | boolean | undefined | null>): string {
@@ -321,6 +376,37 @@ export const api = {
     cancel: (id: string) => apiRequest<Conversion>(`/conversions/${id}/cancel`, { method: "POST" }),
     retry: (id: string) => apiRequest<Conversion>(`/conversions/${id}/retry`, { method: "POST" }),
     remove: (id: string) => apiRequest<void>(`/conversions/${id}`, { method: "DELETE" }),
+  },
+
+  studio: {
+    capabilities: () =>
+      apiRequest<{ capabilities: StudioCapabilities }>("/studio/capabilities", { suppressErrorEvent: true }).then(
+        (response) => response.capabilities,
+      ),
+    waveform: (fileId: string, samples = 1200) =>
+      apiRequest<WaveformResponse>("/studio/waveform", { method: "POST", json: { fileId, samples }, suppressErrorEvent: true }),
+    jobs: {
+      list: () => apiRequest<StudioConversionResponse>("/studio/jobs"),
+      get: (id: string) => apiRequest<Conversion>(`/studio/jobs/${id}`),
+      create: (input: StudioJobInput) => apiRequest<Conversion>("/studio/jobs", { method: "POST", json: input }),
+      pause: (id: string) => apiRequest<Conversion>(`/studio/jobs/${id}/pause`, { method: "POST" }),
+      resume: (id: string) => apiRequest<Conversion>(`/studio/jobs/${id}/resume`, { method: "POST" }),
+      cancel: (id: string) => apiRequest<Conversion>(`/studio/jobs/${id}/cancel`, { method: "POST" }),
+      retry: (id: string) => apiRequest<Conversion>(`/studio/jobs/${id}/retry`, { method: "POST" }),
+      remove: (id: string) => apiRequest<void>(`/studio/jobs/${id}`, { method: "DELETE" }),
+      reorder: (ids: string[]) => apiRequest<{ reordered: boolean }>("/studio/jobs/reorder", { method: "POST", json: { ids } }),
+    },
+    projects: {
+      list: (kind?: StudioProjectKind) => apiRequest<{ items: StudioProject[] }>(`/studio/projects${kind ? qs({ kind }) : ""}`),
+      get: (id: string) => apiRequest<StudioProject>(`/studio/projects/${id}`),
+      create: (input: { kind: StudioProjectKind; name: string; document: Record<string, unknown> }) =>
+        apiRequest<StudioProject>("/studio/projects", { method: "POST", json: input }),
+      update: (id: string, input: { kind: StudioProjectKind; name: string; document: Record<string, unknown> }) =>
+        apiRequest<StudioProject>(`/studio/projects/${id}`, { method: "PUT", json: input }),
+      remove: (id: string) => apiRequest<void>(`/studio/projects/${id}`, { method: "DELETE" }),
+      versions: (id: string) => apiRequest<{ items: StudioProjectVersion[] }>(`/studio/projects/${id}/versions`),
+      version: (id: string, version: number) => apiRequest<StudioProjectVersion>(`/studio/projects/${id}/versions/${version}`),
+    },
   },
 
   notifications: {

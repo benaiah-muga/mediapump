@@ -2,6 +2,8 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -128,14 +130,26 @@ func (s *Store) DeleteNotification(id string) error {
 
 const conversionSelect = `id, source_file_id, source_path, source_title, target_format, target_kind, bitrate_kbps,
 	max_height, mode, output_dir, output_path, output_file_id, status, progress, speed, error, created_at, started_at,
-	finished_at, updated_at`
+	finished_at, updated_at, operation, input_files, config, output_root, output_paths, project_id, stage, priority,
+	attempts, max_attempts`
 
 func scanConversion(row rowScanner) (*model.Conversion, error) {
 	c := &model.Conversion{}
+	var inputs, outputs, config string
 	if err := row.Scan(&c.ID, &c.SourceFileID, &c.SourcePath, &c.SourceTitle, &c.TargetFormat, &c.TargetKind,
 		&c.BitrateKbps, &c.MaxHeight, &c.Mode, &c.OutputDir, &c.OutputPath, &c.OutputFileID, &c.Status, &c.Progress,
-		&c.Speed, &c.Error, &c.CreatedAt, &c.StartedAt, &c.FinishedAt, &c.UpdatedAt); err != nil {
+		&c.Speed, &c.Error, &c.CreatedAt, &c.StartedAt, &c.FinishedAt, &c.UpdatedAt, &c.Operation, &inputs, &config,
+		&c.OutputRoot, &outputs, &c.ProjectID, &c.Stage, &c.Priority, &c.Attempts, &c.MaxAttempts); err != nil {
 		return nil, err
+	}
+	if inputs != "" && inputs != "null" {
+		_ = json.Unmarshal([]byte(inputs), &c.InputFiles)
+	}
+	if outputs != "" && outputs != "null" {
+		_ = json.Unmarshal([]byte(outputs), &c.OutputPaths)
+	}
+	if config != "" && config != "null" {
+		c.Config = json.RawMessage(config)
 	}
 	return c, nil
 }
@@ -150,14 +164,27 @@ func (s *Store) CreateConversion(c model.Conversion) (*model.Conversion, error) 
 	if c.Mode == "" {
 		c.Mode = "balanced"
 	}
+	if c.Operation == "" {
+		c.Operation = "convert"
+	}
+	if c.MaxAttempts <= 0 {
+		c.MaxAttempts = 3
+	}
+	if c.Config == nil {
+		c.Config = json.RawMessage(`{}`)
+	}
+	inputs, _ := json.Marshal(c.InputFiles)
+	outputs, _ := json.Marshal(c.OutputPaths)
 	ts := now()
 	c.CreatedAt, c.UpdatedAt = ts, ts
 	_, err := s.db.Exec(`INSERT INTO conversions (id, source_file_id, source_path, source_title, target_format, target_kind,
 		bitrate_kbps, max_height, mode, output_dir, output_path, output_file_id, status, progress, speed, error,
-		created_at, started_at, finished_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		created_at, started_at, finished_at, updated_at, operation, input_files, config, output_root, output_paths,
+		project_id, stage, priority, attempts, max_attempts) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		c.ID, c.SourceFileID, c.SourcePath, c.SourceTitle, c.TargetFormat, c.TargetKind, c.BitrateKbps, c.MaxHeight,
 		c.Mode, c.OutputDir, c.OutputPath, c.OutputFileID, c.Status, c.Progress, c.Speed, c.Error, c.CreatedAt,
-		c.StartedAt, c.FinishedAt, c.UpdatedAt)
+		c.StartedAt, c.FinishedAt, c.UpdatedAt, c.Operation, string(inputs), string(c.Config), c.OutputRoot,
+		string(outputs), c.ProjectID, c.Stage, c.Priority, c.Attempts, c.MaxAttempts)
 	if err != nil {
 		return nil, err
 	}
@@ -198,12 +225,30 @@ func (s *Store) RecoverConversions() (int64, error) {
 
 // NextQueuedConversion returns the oldest queued conversion.
 func (s *Store) NextQueuedConversion() (*model.Conversion, error) {
-	return scanConversion(s.db.QueryRow(`SELECT ` + conversionSelect + ` FROM conversions WHERE status = 'queued' ORDER BY created_at ASC LIMIT 1`))
+	return s.NextQueuedConversionExcluding(nil)
+}
+
+// NextQueuedConversionExcluding returns the next queued job whose ID is not
+// already active in the calling worker. Active IDs are excluded so a dispatch
+// row cannot be selected twice before its worker claims it.
+func (s *Store) NextQueuedConversionExcluding(exclude []string) (*model.Conversion, error) {
+	query := `SELECT ` + conversionSelect + ` FROM conversions WHERE status = 'queued'`
+	args := make([]any, 0, len(exclude))
+	if len(exclude) > 0 {
+		placeholders := make([]string, len(exclude))
+		for i, id := range exclude {
+			placeholders[i] = "?"
+			args = append(args, id)
+		}
+		query += ` AND id NOT IN (` + strings.Join(placeholders, ",") + `)`
+	}
+	query += ` ORDER BY priority DESC, created_at ASC LIMIT 1`
+	return scanConversion(s.db.QueryRow(query, args...))
 }
 
 func (s *Store) StartConversion(id string) (bool, error) {
 	ts := now()
-	res, err := s.db.Exec(`UPDATE conversions SET status='running', progress=0, speed='', error='', started_at=?, updated_at=? WHERE id=? AND status='queued'`, ts, ts, id)
+	res, err := s.db.Exec(`UPDATE conversions SET status='running', progress=0, speed='', error='', stage='', started_at=?, attempts=attempts+1, updated_at=? WHERE id=? AND status='queued'`, ts, ts, id)
 	if err != nil {
 		return false, err
 	}
@@ -216,10 +261,23 @@ func (s *Store) UpdateConversionProgress(id string, progress float64, speed stri
 	return err
 }
 
+func (s *Store) UpdateConversionStage(id string, progress float64, speed, stage string) error {
+	_, err := s.db.Exec(`UPDATE conversions SET progress=?, speed=?, stage=?, updated_at=? WHERE id=?`, progress, speed, stage, now(), id)
+	return err
+}
+
 func (s *Store) CompleteConversion(id, outputPath, fileID string) error {
+	return s.CompleteConversionOutputs(id, outputPath, fileID, nil)
+}
+
+func (s *Store) CompleteConversionOutputs(id, outputPath, fileID string, outputs []string) error {
 	ts := now()
-	_, err := s.db.Exec(`UPDATE conversions SET status='completed', progress=100, speed='', output_path=?, output_file_id=?,
-		finished_at=?, updated_at=? WHERE id=?`, outputPath, fileID, ts, ts, id)
+	if outputs == nil {
+		outputs = []string{}
+	}
+	raw, _ := json.Marshal(outputs)
+	_, err := s.db.Exec(`UPDATE conversions SET status='completed', progress=100, speed='', stage='', output_path=?, output_file_id=?,
+		output_paths=?, finished_at=?, updated_at=? WHERE id=?`, outputPath, fileID, string(raw), ts, ts, id)
 	return err
 }
 
@@ -231,19 +289,50 @@ func (s *Store) FailConversion(id, errMsg string) error {
 
 func (s *Store) SetConversionStatus(id, status, errMsg string) error {
 	ts := now()
-	_, err := s.db.Exec(`UPDATE conversions SET status=?, speed='', error=?, finished_at=CASE WHEN ? IN ('completed','failed','cancelled') THEN ? ELSE finished_at END,
-		updated_at=? WHERE id=?`, status, errMsg, status, ts, ts, id)
+	_, err := s.db.Exec(`UPDATE conversions SET status=?, speed='', error=?, stage=CASE WHEN ? IN ('paused','queued') THEN '' ELSE stage END,
+		finished_at=CASE WHEN ? IN ('completed','failed','cancelled') THEN ? ELSE finished_at END,
+		updated_at=? WHERE id=?`, status, errMsg, status, status, ts, ts, id)
 	return err
 }
 
+func (s *Store) PauseConversion(id string) error {
+	_, err := s.db.Exec(`UPDATE conversions SET status='paused', speed='', updated_at=? WHERE id=? AND status IN ('queued','running')`, now(), id)
+	return err
+}
+
+func (s *Store) ResumeConversion(id string) error {
+	_, err := s.db.Exec(`UPDATE conversions SET status='queued', error='', stage='', finished_at='', updated_at=? WHERE id=? AND status='paused'`, now(), id)
+	return err
+}
+
+func (s *Store) SetConversionPriority(id string, priority int) error {
+	_, err := s.db.Exec(`UPDATE conversions SET priority=?, updated_at=? WHERE id=?`, priority, now(), id)
+	return err
+}
+
+func (s *Store) ReorderConversions(ids []string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	for index, id := range ids {
+		priority := len(ids) - index
+		if _, err := tx.Exec(`UPDATE conversions SET priority=?, updated_at=? WHERE id=?`, priority, now(), id); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 func (s *Store) ResetConversionForRetry(id string) error {
-	_, err := s.db.Exec(`UPDATE conversions SET status='queued', progress=0, speed='', error='', output_path='', output_file_id='',
-		started_at='', finished_at='', updated_at=? WHERE id=?`, now(), id)
+	_, err := s.db.Exec(`UPDATE conversions SET status='queued', progress=0, speed='', stage='', error='', output_path='', output_paths='[]', output_file_id='',
+		attempts=0, started_at='', finished_at='', updated_at=? WHERE id=?`, now(), id)
 	return err
 }
 
 func (s *Store) DeleteConversion(id string) error {
-	res, err := s.db.Exec(`DELETE FROM conversions WHERE id = ? AND status IN ('completed','failed','cancelled')`, id)
+	res, err := s.db.Exec(`DELETE FROM conversions WHERE id = ? AND status IN ('completed','failed','cancelled','paused')`, id)
 	if err != nil {
 		return err
 	}

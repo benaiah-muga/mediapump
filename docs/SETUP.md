@@ -14,6 +14,16 @@ go version
 
 The Go toolchain can download the required language version automatically when `GOTOOLCHAIN=auto` is enabled, but a recent Go installation is recommended.
 
+### Rust (processing engine)
+
+Mediapump v0.2.2 builds the local `mediapump-processor` sidecar with **Rust 1.91.0**. The repository pins this in `rust-toolchain.toml`; run `cargo --version` inside the checkout to confirm rustup selected it.
+
+```bash
+cargo --version
+```
+
+The sidecar handles image processing, analysis, waveforms, and video and audio project renders. It is not an external downloader. The Go daemon still owns downloads, SQLite, scheduling, retries, library ingest, and the API.
+
 ### Node.js and pnpm (PWA)
 
 Use **Node 24+** and **pnpm 11.9+**.
@@ -28,7 +38,7 @@ pnpm --version
 
 ### Native extraction engine
 
-Mediapump v0.2 has an in-process extraction and download engine. There is no external downloader binary, Python runtime, or update endpoint to install. The engine supports YouTube videos, playlists, channels, and Shorts; TikTok videos; Instagram video posts and reels; and opt-in direct media or Open Graph pages. Image-only posts and carousels are not supported.
+Mediapump v0.2 has an in-process extraction and download engine. There is no external downloader binary, Python runtime, or update endpoint to install. The engine supports YouTube videos, playlists, channels, and Shorts; TikTok videos; Instagram video posts and reels; and opt-in direct media or Open Graph pages. Image-only posts and carousels are not supported. The separate Rust `mediapump-processor` sidecar performs local image work and project renders; it does not extract platform pages.
 
 For public content, no extra setup is required beyond FFmpeg and FFprobe. For content that requires a signed-in session, use **Settings → Access** to read legitimate cookies from a browser where you are already signed in, or upload a Netscape-format `cookies.txt`. Mediapump does not solve CAPTCHAs or bypass DRM, paywalls, authentication, or age gates.
 
@@ -61,23 +71,21 @@ Windows: install a trusted FFmpeg build (for example via winget or a release fro
 ## 2. Build
 
 ```bash
-cd web
-pnpm install
-pnpm build
-cd ..
-
-go build -o bin/mediapumpd ./cmd/mediapumpd
+make install-web
+make build
 make install
 ```
 
-`make install` copies the binary to `~/.local/bin/mediapumpd` and warns when that directory is not currently on `PATH`. Set `BINDIR` to another directory on your `PATH` if you prefer. The rest of this guide uses `mediapumpd`; substitute `./bin/mediapumpd` if you skip the install step.
+`make build` builds the Rust processor, the PWA, and the daemon. `make install` installs both `mediapumpd` and `mediapump-processor` into `~/.local/bin` and warns when that directory is not currently on `PATH`. Set `BINDIR` to another directory on your `PATH` if you prefer. The rest of this guide uses `mediapumpd`; substitute `./bin/mediapumpd` if you skip the install step.
 
-Why this order? The Go binary embeds the built PWA from `internal/webui/dist`. Building Go before the web bundle produces a daemon serving whatever was in `dist` at that moment. Always rebuild the PWA before rebuilding the daemon when UI or manifest files change.
+Why this order? The Go binary embeds the built PWA from `internal/webui/dist`. Building Go before the web bundle produces a daemon serving whatever was in `dist` at that moment. The processor is built before installation so the daemon finds it beside itself. Always rebuild the PWA before rebuilding the daemon when UI or manifest files change.
 
-A convenience Makefile wraps the steps:
+The individual Makefile targets are:
 
 ```bash
-make build
+make processor    # build mediapump-processor
+make web          # build the embedded PWA
+make build        # build the PWA, Rust processor, and daemon
 ```
 
 ### Verify the toolchain
@@ -86,7 +94,7 @@ make build
 mediapumpd doctor
 ```
 
-`doctor` checks the data folder, native engine readiness, FFmpeg and FFprobe availability, and the selected port. It reports problems without starting a long-lived server.
+`doctor` checks the data folder, native engine readiness, FFmpeg and FFprobe availability, the Rust processor, and the selected port. It reports problems without starting a long-lived server. If the processor is not found, install it beside `mediapumpd`, set `MEDIAPUMP_PROCESSOR_PATH`, or configure it in Settings → Engine.
 
 ## 3. Run
 
@@ -128,7 +136,7 @@ Useful flags:
 | Data | `~/.local/share/mediapump` (or `$XDG_DATA_HOME/mediapump`) | `~/Library/Application Support/Mediapump` | `%LOCALAPPDATA%\Mediapump` |
 | Downloads | `~/Downloads/Mediapump` (or `$XDG_DOWNLOAD_DIR/Mediapump`) | `~/Downloads/Mediapump` | `%USERPROFILE%\Downloads\Mediapump` |
 
-Environment overrides: `MEDIAPUMP_ADDR`, `MEDIAPUMP_DATA_DIR`, `MEDIAPUMP_DOWNLOAD_DIR`, `MEDIAPUMP_FFMPEG_PATH`, `MEDIAPUMP_FFPROBE_PATH`. `XDG_DATA_HOME` and `XDG_DOWNLOAD_DIR` are honored on Linux. Command-line flags take precedence for the daemon.
+Environment overrides: `MEDIAPUMP_ADDR`, `MEDIAPUMP_DATA_DIR`, `MEDIAPUMP_DOWNLOAD_DIR`, `MEDIAPUMP_FFMPEG_PATH`, `MEDIAPUMP_FFPROBE_PATH`, `MEDIAPUMP_PROCESSOR_PATH`. `XDG_DATA_HOME` and `XDG_DOWNLOAD_DIR` are honored on Linux. Command-line flags take precedence for the daemon. The processor environment variable takes precedence over the Engine setting, which takes precedence over a sibling `mediapump-processor` and then `PATH`.
 
 ### Command-line downloads
 
@@ -148,7 +156,7 @@ mediapumpd download -P ~/Downloads --flat URL
 - `--quality`, `--container`, `--audio-only`, `--audio-format`, and `--audio-bitrate` override the selected profile.
 - `--cookies FILE` and `--cookies-from-browser BROWSER[:PROFILE]` apply credentials for one run. Normal access settings remain active when they are omitted.
 - Playlist and channel URLs expand automatically. `--limit N` caps the number of entries.
-- `-P` or `--download-dir` changes the output root for this run. `--flat` skips organization folders. Completed files inside the configured download folder are added to the library unless `--no-library` is passed.
+- `-P` or `--download-dir` changes the output root for this run. `--flat` skips organization folders. Completed files inside the configured download folder are added to the library unless `--no-library` is passed. The desktop review can choose a per-download output folder and the same flat behavior for individual jobs.
 - The CLI retries retryable analysis, media transfer, and range errors with the app's retry count and backoff. Ctrl+C keeps partial data and cancels the request; rerunning the same command resumes. Terminal failures remove hidden partial files.
 - Only one command can download the same URL into the same output folder at once. A competing command exits with a clear message instead of sharing partial files.
 - If library ingestion fails, the command exits nonzero after the file is downloaded. Use `--no-library` to skip ingestion intentionally.
@@ -159,9 +167,10 @@ mediapumpd download -P ~/Downloads --flat URL
 
 1. The app opens to the Overview. The daemon is already connected and has created a secret API token. No account or sign-in is required. If you opened Mediapump in a browser tab, an Install Mediapump invitation is shown above the content.
 2. Paste a YouTube, TikTok, or Instagram link into the composer. Press **Enter** or **Review**.
-3. Review formats, profile, container, codecs, subtitles, destination, and schedule. Add it to the queue.
-4. Watch progress in Downloads. The completed file is ingested into the Media Library.
-5. Open **Settings** to choose your download folder, concurrency, retry behavior, bandwidth windows, notifications, cookies, and theme.
+3. Review formats, profile, container, codecs, subtitles, destination, schedule, and the per-download output folder. Add it to the queue.
+4. Watch progress in Downloads. The completed file is ingested into the Media Library. Images, converted files, and Studio exports use the same library.
+5. Open **Studio** for Universal Converter, Image Studio, Video Editor, Audio Editor, and the shared Processing Queue. Projects can be saved as versioned JSON and exported back into the library.
+6. Open **Settings** to choose your download folder, concurrency, retry behavior, bandwidth windows, notifications, cookies, the Rust processor path, and theme.
 6. Configure the daemon to start at login (next section).
 
 If you want access to content that requires a signed-in platform session, open **Settings → Access**:
@@ -255,6 +264,9 @@ pnpm build
 cd ..
 go vet ./...
 go test ./...
+
+cd rust/mediapump-processor
+cargo test
 ```
 
 Full gate definitions and commands are in [GATES.md](../GATES.md) and [DEVELOPMENT.md](DEVELOPMENT.md). The browser, media pipeline, and platform extractor gates generate or mock their own local media fixtures; they do not need live platform access or an account.
@@ -263,15 +275,11 @@ Full gate definitions and commands are in [GATES.md](../GATES.md) and [DEVELOPME
 
 ```bash
 git pull
-
-cd web
-pnpm install
-pnpm build
-cd ..
-
-go build -o bin/mediapumpd ./cmd/mediapumpd
+make install-web
 make install
 ```
+
+`make install` rebuilds the PWA, the Rust processor, and the daemon, then installs both binaries. Restart the user service after upgrading if it is running (`systemctl --user restart mediapump` on Linux).
 
 If you installed the login service, restart it (or log out/in). If that service was installed from v0.1, v0.2.0, or a checkout, run `mediapumpd install-service` again after upgrading so it uses the installed binary and current port behavior, then restart it. Your data directory, download folder, library, playlists, and settings stay where they are. Back up the data directory before major upgrades if the library matters to you.
 
@@ -329,10 +337,10 @@ The app and API must use the same origin. If the effective port changes, open th
 
 Import legitimate cookies from a signed-in browser, wait a few minutes, and retry. Mediapump intentionally does not solve CAPTCHAs or bypass authentication. Lower concurrency and avoid aggressive retry loops if rate limits are involved. TikTok may present a verification page; retrying without cookies may not help.
 
-### FFmpeg missing / processing failures
+### FFmpeg or Rust processor missing / processing failures
 
-- Confirm `ffmpeg` and `ffprobe` are on `PATH` or configured in Settings → Engine.
-- Open Engine Diagnostics and re-run the check.
+- Confirm `ffmpeg`, `ffprobe`, and `mediapump-processor` are on `PATH`, beside `mediapumpd`, or configured in Settings → Engine. `MEDIAPUMP_PROCESSOR_PATH` is the environment override.
+- Open Engine Diagnostics and re-run the check. The Studio capabilities endpoint and `mediapumpd doctor` also report the processor. A missing processor fails Studio jobs with an engine message; downloads that do not need post-processing can still run, but conversions require it.
 - Try MKV or Original container; some codec combinations cannot be muxed into MP4 without re-encoding.
 - Use the Converter with a re-encode mode for incompatible containers.
 

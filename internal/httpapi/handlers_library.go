@@ -26,7 +26,7 @@ func (a *Server) handleListLibrary(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	items, total, err := a.store.ListLibrary(store.LibraryFilter{
-		Query: q.Get("q"), Channel: q.Get("channel"), Category: q.Get("category"), Tag: q.Get("tag"),
+		Query: q.Get("q"), Kind: q.Get("kind"), Channel: q.Get("channel"), Category: q.Get("category"), Tag: q.Get("tag"),
 		PlaylistID: q.Get("playlistId"), CollectionID: q.Get("collectionId"), View: q.Get("view"),
 		Sort: q.Get("sort"), Order: q.Get("order"), Limit: limit, Offset: offset,
 	})
@@ -249,6 +249,26 @@ func mediaContentType(path string) string {
 		return "audio/aac"
 	case ".wma":
 		return "audio/x-ms-wma"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".png":
+		return "image/png"
+	case ".webp":
+		return "image/webp"
+	case ".gif":
+		return "image/gif"
+	case ".bmp":
+		return "image/bmp"
+	case ".tif", ".tiff":
+		return "image/tiff"
+	case ".avif":
+		return "image/avif"
+	case ".heic", ".heif":
+		return "image/heic"
+	case ".svg":
+		return "image/svg+xml"
+	case ".ico":
+		return "image/x-icon"
 	default:
 		return "application/octet-stream"
 	}

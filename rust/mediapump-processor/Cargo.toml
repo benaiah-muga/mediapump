@@ -1,0 +1,17 @@
+[package]
+name = "mediapump-processor"
+version = "0.2.2"
+edition = "2021"
+rust-version = "1.88"
+description = "Local Rust media processing engine for Mediapump"
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+ab_glyph = "0.2"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp", "tiff", "ico", "avif"] }
+imageproc = "0.25"
+rayon = "1.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"

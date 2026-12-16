@@ -801,8 +801,30 @@ export default function SettingsPage() {
                     spellCheck={false}
                   />
                 </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="setting-processor">Rust processing engine path</Label>
+                  <Input
+                    id="setting-processor"
+                    value={draft.engine.processorPath}
+                    onChange={(event) => patchEngine({ processorPath: event.target.value })}
+                    placeholder="Auto-detect beside mediapumpd or on PATH"
+                    className="font-mono text-xs"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                  />
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    The mediapump-processor binary performs image processing, media analysis, project renders, and codec orchestration. The
+                    daemon looks beside itself and on PATH when this is empty.
+                  </p>
+                </div>
                 <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-                  <Button type="button" variant="outline" size="sm" onClick={() => patchEngine({ ffmpegPath: "", ffprobePath: "" })}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => patchEngine({ ffmpegPath: "", ffprobePath: "", processorPath: "" })}
+                  >
                     <RefreshCcw /> Use auto-detected paths
                   </Button>
                   <Button asChild variant="ghost" size="sm">
@@ -814,11 +836,12 @@ export default function SettingsPage() {
             <SettingSection label="Native engine" title="Extraction runs inside Mediapump">
               <div className="rounded-lg border border-border/70 bg-card/40 p-4 text-xs leading-relaxed text-muted-foreground">
                 Mediapump extracts YouTube, TikTok, Instagram, and direct media in-process. There is no external downloader path or updater
-                to maintain. FFmpeg and FFprobe remain the only external media tools.
+                to maintain. The local Rust mediapump-processor handles image work, analysis, and project renders; FFmpeg handles codecs and
+                containers.
               </div>
             </SettingSection>
-            <SettingSection label="Converter defaults" title="FFmpeg conversion defaults">
-              <div className="grid gap-4 sm:grid-cols-3">
+            <SettingSection label="Processing defaults" title="Studio queue and conversion defaults">
+              <div className="grid gap-4 sm:grid-cols-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="setting-converter-dir">Output subfolder</Label>
                   <Input
@@ -867,9 +890,21 @@ export default function SettingsPage() {
                     </SelectContent>
                   </Select>
                 </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="setting-converter-concurrency">Concurrent processing jobs</Label>
+                  <Input
+                    id="setting-converter-concurrency"
+                    type="number"
+                    min={1}
+                    max={16}
+                    value={draft.converter.concurrency || 2}
+                    onChange={(event) => patchRoot({ converter: { ...draft.converter, concurrency: Number(event.target.value) || 2 } })}
+                  />
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">1 to 16. Downloads use their own worker slots.</p>
+                </div>
               </div>
               <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-                Output folders are relative to the download directory. The converter never modifies the original file.
+                Output folders are relative to the selected destination. The studio never modifies the original file.
               </p>
             </SettingSection>
           </div>

@@ -96,6 +96,8 @@ try {
   console.log(`tools: ffmpeg=${ffmpeg} ffprobe=${ffprobe}`);
 
   const binary = path.join(repoRoot, "bin/mediapumpd");
+  console.log("building the Rust processing engine");
+  run("make", ["processor"]);
   console.log("building daemon with embedded PWA");
   run("go", ["build", "-o", binary, "./cmd/mediapumpd"]);
 
@@ -169,6 +171,77 @@ try {
   console.log(`conversion complete: ${convertedFile.title} (${audioStream.codec_name}, ${convertedFile.size} bytes)`);
   console.log(`ffprobe conversion: ${convertedProbe.streams.map((stream) => `${stream.codec_type}:${stream.codec_name}`).join(", ")}`);
 
+  const capabilities = await api.get("/studio/capabilities");
+  assert(capabilities.capabilities?.videoCodecs?.h264, "studio capabilities did not report H.264");
+  const wave = await api.post("/studio/waveform", { fileId: libraryFile.id, samples: 120 });
+  assert(Array.isArray(wave.peaks) && wave.peaks.length > 0, "studio waveform returned no peaks");
+  console.log(`studio: capabilities and waveform passed (${wave.peaks.length} peaks)`);
+
+  const imageDir = path.join(tempDir, "studio-images");
+  fs.mkdirSync(imageDir, { recursive: true });
+  const imageA = path.join(imageDir, "first.png");
+  const imageB = path.join(imageDir, "second.png");
+  run(ffmpeg, ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=0x1f6feb:s=640x360", "-frames:v", "1", imageA]);
+  run(ffmpeg, ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=0xb5522a:s=320x320", "-frames:v", "1", imageB]);
+  const upload = async (files) => {
+    const form = new FormData();
+    for (const file of files) form.append("files", new Blob([fs.readFileSync(file)], { type: "image/png" }), path.basename(file));
+    const response = await fetch(`${daemon.baseUrl}/api/v1/studio/import`, {
+      method: "POST", headers: { Authorization: `Bearer ${token}`, "X-Mediapump-CSRF": "1" }, body: form,
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(`studio upload failed: ${JSON.stringify(data)}`);
+    return data.items;
+  };
+  const uploadedImages = await upload([imageA, imageB]);
+  assert(uploadedImages.length === 2 && uploadedImages.every((item) => item.kind === "image"), "studio upload did not ingest images");
+  const batchJob = await api.post("/studio/jobs", {
+    operation: "image_batch", fileIds: uploadedImages.map((item) => item.id),
+    config: { outputFormat: "webp", quality: 75, width: 160 },
+  });
+  const batchDone = await waitFor(async () => {
+    const current = await api.get(`/studio/jobs/${batchJob.id}`);
+    if (current.status === "completed") return current;
+    if (current.status === "failed" || current.status === "cancelled") throw new Error(`image batch ${current.status}: ${current.error ?? "no detail"}`);
+    return null;
+  }, { timeoutMs: 120000, intervalMs: 500, description: "the image batch to complete" });
+  assert((batchDone.outputPaths ?? []).length === 2, `image batch outputs = ${(batchDone.outputPaths ?? []).length}`);
+  const collageJob = await api.post("/studio/jobs", {
+    operation: "image_collage", fileIds: uploadedImages.map((item) => item.id),
+    config: { outputFormat: "png", columns: 2, gap: 8, cellSize: 200 },
+  });
+  const collage = await waitFor(async () => {
+    const current = await api.get(`/studio/jobs/${collageJob.id}`);
+    if (current.status === "completed") return current;
+    if (current.status === "failed" || current.status === "cancelled") throw new Error(`contact sheet ${current.status}: ${current.error ?? "no detail"}`);
+    return null;
+  }, { timeoutMs: 120000, intervalMs: 500, description: "the contact sheet to complete" });
+  assert(collage.outputPath && fs.existsSync(collage.outputPath), "contact sheet output is missing");
+  const framesJob = await api.post("/studio/jobs", {
+    operation: "extract_frames", fileIds: [libraryFile.id], config: { outputFormat: "png", fps: 1, maxFrames: 2 },
+  });
+  const frames = await waitFor(async () => {
+    const current = await api.get(`/studio/jobs/${framesJob.id}`);
+    if (current.status === "completed") return current;
+    if (current.status === "failed" || current.status === "cancelled") throw new Error(`frame extraction ${current.status}: ${current.error ?? "no detail"}`);
+    return null;
+  }, { timeoutMs: 120000, intervalMs: 500, description: "frame extraction to complete" });
+  assert((frames.outputPaths ?? []).length >= 1, "frame extraction produced no frames");
+  console.log(`studio: image batch, contact sheet, and frame extraction passed (${uploadedImages.length} images, ${(frames.outputPaths ?? []).length} frames)`);
+
+  const savedProject = await api.post("/studio/projects", {
+    kind: "video", name: "Studio gate project",
+    document: { version: 1, title: "Studio gate project", width: 640, height: 360, fps: 25, clips: [], audioTracks: [], overlays: [], subtitles: [] },
+  });
+  await api.request("PUT", `/studio/projects/${savedProject.id}`, {
+    kind: "video", name: "Studio gate project v2",
+    document: { ...savedProject.document, title: "Studio gate project v2" },
+  });
+  const projectVersions = await api.get(`/studio/projects/${savedProject.id}/versions`);
+  assert(projectVersions.items.length === 2, `project versions = ${projectVersions.items.length}`);
+  assert(projectVersions.items[1].document, "project version document is missing");
+  console.log(`studio: versioned project JSON passed (${projectVersions.items.length} versions)`);
+
   const cliData = path.join(tempDir, "cli-data");
   const cliDownloadDir = path.join(tempDir, "cli-downloads");
   const cliEnv = { ...process.env, ...toolEnv };
@@ -235,6 +308,7 @@ try {
   run("make", ["install", `BINDIR=${installDir}`]);
   const installedBinary = path.join(installDir, "mediapumpd");
   assert(fs.existsSync(installedBinary), "make install did not create mediapumpd");
+  assert(fs.existsSync(path.join(installDir, "mediapump-processor")), "make install did not create mediapump-processor");
   const releaseVersion = JSON.parse(fs.readFileSync(path.join(repoRoot, "web/package.json"), "utf8")).version;
   const installedVersion = spawnSync("mediapumpd", ["version"], {
     env: { ...cliEnv, PATH: `${installDir}${path.delimiter}${process.env.PATH ?? ""}` },

@@ -4,7 +4,7 @@ package version
 import "runtime"
 
 var (
-	Version = "0.2.1"
+	Version = "0.2.2"
 	Commit  = "dev"
 	Date    = "unknown"
 )

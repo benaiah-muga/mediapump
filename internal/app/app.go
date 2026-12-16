@@ -11,7 +11,6 @@ import (
 	"github.com/benaiah-muga/mediapump/internal/access"
 	"github.com/benaiah-muga/mediapump/internal/catalog"
 	"github.com/benaiah-muga/mediapump/internal/config"
-	"github.com/benaiah-muga/mediapump/internal/convert"
 	"github.com/benaiah-muga/mediapump/internal/engine"
 	"github.com/benaiah-muga/mediapump/internal/events"
 	"github.com/benaiah-muga/mediapump/internal/files"
@@ -23,6 +22,7 @@ import (
 	"github.com/benaiah-muga/mediapump/internal/queue"
 	"github.com/benaiah-muga/mediapump/internal/security"
 	"github.com/benaiah-muga/mediapump/internal/store"
+	"github.com/benaiah-muga/mediapump/internal/studio"
 	"github.com/benaiah-muga/mediapump/internal/webui"
 )
 
@@ -42,7 +42,7 @@ type App struct {
 	Store    *store.Store
 	Queue    *queue.Manager
 	Monitor  *monitor.Service
-	Convert  *convert.Service
+	Studio   *studio.Service
 	Notify   *notify.Service
 	Access   *access.Manager
 	Catalog  *catalog.Service
@@ -77,7 +77,7 @@ func New(o Options) (*App, error) {
 		Store: st, Provider: provider, Access: accessManager, Library: libraryService, Notify: notifyService,
 		Bus: bus, Log: o.Log, AllowGeneric: o.AllowGeneric,
 	})
-	convertService := convert.New(st, libraryService, notifyService, bus, o.Log)
+	studioService := studio.New(st, libraryService, notifyService, bus, o.Log)
 	monitorService := monitor.New(st, catalogService, queueManager, notifyService, bus, o.Log)
 	imageCache := imageproxy.New(o.Paths.CacheDir)
 	web := o.Web
@@ -87,12 +87,12 @@ func New(o Options) (*App, error) {
 	apiServer := httpapi.New(httpapi.Options{
 		Store: st, Paths: o.Paths, Secrets: o.Secrets, Provider: provider, Access: accessManager,
 		Library: libraryService, Files: filesService, Queue: queueManager, Monitor: monitorService,
-		Convert: convertService, Notify: notifyService, Catalog: catalogService, Bus: bus,
+		Studio: studioService, Notify: notifyService, Catalog: catalogService, Bus: bus,
 		Images: imageCache, Log: o.Log, Web: web, AllowedOrigins: o.AllowedOrigins, AllowGeneric: o.AllowGeneric,
 	})
 	return &App{
 		Paths: o.Paths, Secrets: o.Secrets, Log: o.Log, Store: st, Queue: queueManager, Monitor: monitorService,
-		Convert: convertService, Notify: notifyService, Access: accessManager, Catalog: catalogService,
+		Studio: studioService, Notify: notifyService, Access: accessManager, Catalog: catalogService,
 		Library: libraryService, Files: filesService, Bus: bus, Provider: provider, Server: apiServer,
 	}, nil
 }
@@ -118,7 +118,7 @@ func (a *App) Start(ctx context.Context) {
 		a.Log.Info("requeued interrupted conversions", "count", n)
 	}
 	a.Queue.Start(ctx)
-	a.Convert.Start(ctx)
+	a.Studio.Start(ctx)
 	a.Monitor.Start(ctx)
 	healthCtx, cancel := context.WithCancel(ctx)
 	a.healthCancel = cancel
@@ -133,7 +133,7 @@ func (a *App) Stop() {
 		a.Server.CloseStreams()
 		a.Monitor.Stop()
 		a.Queue.Stop()
-		a.Convert.Stop()
+		a.Studio.Stop()
 		if a.healthCancel != nil {
 			a.healthCancel()
 		}

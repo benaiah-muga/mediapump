@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pngSize, repoRoot } from "./lib.mjs";
 
-const releaseVersion = "0.2.1";
+const releaseVersion = "0.2.2";
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -34,7 +34,7 @@ const textExtensions = new Set([
   ".md", ".go", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".json", ".yml", ".yaml", ".css", ".html", ".svg", ".txt", ".toml", ".sum", ".mod",
 ]);
 const textNames = new Set(["Makefile", ".gitignore", ".editorconfig", ".gitattributes", ".nvmrc", "LICENSE"]);
-const skippedDirectories = new Set([".git", "node_modules", "screenshots", "bin", ".tmp", "playwright-report", "test-results", "coverage"]);
+const skippedDirectories = new Set([".git", "node_modules", "screenshots", "bin", "target", ".tmp", "playwright-report", "test-results", "coverage"]);
 
 function textFiles(dir = repoRoot, files = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

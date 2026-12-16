@@ -95,14 +95,16 @@ type AccessSettings struct {
 }
 
 type EngineSettings struct {
-	FFmpegPath  string `json:"ffmpegPath"`
-	FFprobePath string `json:"ffprobePath"`
+	FFmpegPath    string `json:"ffmpegPath"`
+	FFprobePath   string `json:"ffprobePath"`
+	ProcessorPath string `json:"processorPath"`
 }
 
 type ConverterSettings struct {
 	OutputDirectory    string `json:"outputDirectory"`
 	DefaultVideoFormat string `json:"defaultVideoFormat"`
 	DefaultAudioFormat string `json:"defaultAudioFormat"`
+	Concurrency        int    `json:"concurrency"`
 }
 
 type ShortcutBinding struct {
@@ -179,6 +181,7 @@ func DefaultSettings(downloadDir string) Settings {
 			OutputDirectory:    "Converted",
 			DefaultVideoFormat: "mp4",
 			DefaultAudioFormat: "mp3",
+			Concurrency:        2,
 		},
 		Shortcuts: []ShortcutBinding{
 			{ID: "commandPalette", Label: "Open command palette", Keys: "mod+k"},
@@ -309,11 +312,20 @@ func ValidateAndNormalize(s *Settings) error {
 	if err := validateCommandPath(s.Engine.FFprobePath, "FFprobe path"); err != nil {
 		return err
 	}
+	if err := validateCommandPath(s.Engine.ProcessorPath, "Rust processor path"); err != nil {
+		return err
+	}
 	if err := ValidateRelativeDir(s.Converter.OutputDirectory); err != nil {
 		return fmt.Errorf("converter output directory: %w", err)
 	}
 	if s.Converter.OutputDirectory == "" {
 		s.Converter.OutputDirectory = "Converted"
+	}
+	if s.Converter.Concurrency == 0 {
+		s.Converter.Concurrency = 2
+	}
+	if s.Converter.Concurrency < 1 || s.Converter.Concurrency > 16 {
+		return errors.New("converter concurrency must be between 1 and 16")
 	}
 	if !validContainer[s.Converter.DefaultVideoFormat] {
 		s.Converter.DefaultVideoFormat = "mp4"

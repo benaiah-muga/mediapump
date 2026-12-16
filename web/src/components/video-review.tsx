@@ -1,7 +1,7 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Check, Clock, Download, Eye, Info, Loader2, SlidersHorizontal, Sparkles } from "lucide-react";
+import { CalendarDays, Check, Clock, Download, Eye, FolderOpen, Info, Loader2, SlidersHorizontal, Sparkles } from "lucide-react";
 import { ApiError, api, proxyImage } from "@/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { FolderPickerDialog } from "@/components/studio/folder-picker-dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Thumbnail } from "@/components/thumbnail";
 import { compactNumber, formatBytes, formatDate, formatDuration, formatLongDuration } from "@/lib/format";
@@ -42,6 +43,8 @@ interface VideoOptions {
   writeInfoJson: boolean;
   filenameTemplate: string;
   destination: string;
+  outputRoot: string;
+  flatOutput: boolean;
   category: string;
   organization: string[];
   scheduledAt: string;
@@ -82,6 +85,8 @@ function optionsFromProfile(profile: DownloadProfile, settings: Settings, schedu
     writeInfoJson: config.writeInfoJson,
     filenameTemplate: config.filenameTemplate || settings.downloads.filenameTemplate,
     destination: config.destination || "",
+    outputRoot: "",
+    flatOutput: false,
     category: config.category || "",
     organization: config.organization?.length ? [...config.organization] : [...settings.downloads.organization],
     scheduledAt,
@@ -125,7 +130,8 @@ function sanitizeSegment(value: string): string {
 }
 
 function filePreview(info: MediaInfo, settings: Settings, options: VideoOptions, ext: string): string {
-  const parts: string[] = [settings.downloads.directory.replace(/[\\/]+$/, "")];
+  const outputRoot = options.outputRoot.trim() || settings.downloads.directory;
+  const parts: string[] = [outputRoot.replace(/[\\/]+$/, "")];
   if (options.destination.trim()) {
     for (const part of options.destination.trim().split(/[\\/]+/)) {
       if (part && part !== "." && part !== "..") parts.push(sanitizeSegment(part));
@@ -133,7 +139,8 @@ function filePreview(info: MediaInfo, settings: Settings, options: VideoOptions,
   }
   const today = new Date();
   const dateLabel = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-  for (const token of options.organization) {
+  const folders = options.flatOutput ? [] : options.organization;
+  for (const token of folders) {
     if (token === "platform") parts.push(info.platform || "Web");
     else if (token === "channel" && info.uploader) parts.push(sanitizeSegment(info.uploader) || "Unknown creator");
     else if (token === "category" && options.category.trim()) parts.push(sanitizeSegment(options.category));
@@ -184,6 +191,7 @@ export function VideoReview({ info, settings, profiles }: VideoReviewProps) {
   const [profileId, setProfileId] = React.useState(initialProfile.id);
   const [options, setOptions] = React.useState<VideoOptions>(() => optionsFromProfile(initialProfile, settings));
   const [customHeight, setCustomHeight] = React.useState("");
+  const [folderPickerOpen, setFolderPickerOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [queuedJobId, setQueuedJobId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<{ message: string; recommendation?: string } | null>(null);
@@ -404,6 +412,8 @@ export function VideoReview({ info, settings, profiles }: VideoReviewProps) {
       writeInfoJson: options.writeInfoJson,
       filenameTemplate: options.filenameTemplate.trim(),
       destination: options.destination.trim(),
+      outputRoot: options.outputRoot.trim() || undefined,
+      flatOutput: options.flatOutput,
       organization: options.organization,
       smart: options.quality === "smart" ? (smart ?? undefined) : undefined,
       priority: 0,
@@ -897,6 +907,45 @@ export function VideoReview({ info, settings, profiles }: VideoReviewProps) {
               />
             </div>
 
+            <div className="space-y-3 rounded-lg border border-border/70 bg-background/40 p-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="mono-label">Download folder</p>
+                  <p
+                    className="mt-1 break-all font-mono text-[11px] leading-relaxed text-muted-foreground"
+                    title={options.outputRoot || settings.downloads.directory}
+                  >
+                    {options.outputRoot || settings.downloads.directory}
+                  </p>
+                  <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                    {options.outputRoot
+                      ? "This download uses a custom folder. Folder rules still apply inside it unless you turn them off below."
+                      : "Using the global download folder from Settings."}
+                  </p>
+                </div>
+                <Button type="button" variant="outline" size="sm" onClick={() => setFolderPickerOpen(true)}>
+                  <FolderOpen /> Change folder
+                </Button>
+              </div>
+              <div className="flex items-start justify-between gap-3 border-t border-border/60 pt-3">
+                <div>
+                  <Label htmlFor={`${ids}-flat-output`} className="text-[12px]">
+                    Skip organization folder rules
+                  </Label>
+                  <p id={`${ids}-flat-output-desc`} className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                    Write to the destination subfolder without Platform, Channel, Category, Date, or Format folders.
+                  </p>
+                </div>
+                <Switch
+                  id={`${ids}-flat-output`}
+                  aria-describedby={`${ids}-flat-output-desc`}
+                  checked={options.flatOutput}
+                  onCheckedChange={(checked) => update({ flatOutput: checked })}
+                  className="mt-0.5"
+                />
+              </div>
+            </div>
+
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor={`${ids}-category`}>Category</Label>
@@ -921,7 +970,7 @@ export function VideoReview({ info, settings, profiles }: VideoReviewProps) {
                   spellCheck={false}
                 />
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  A relative subfolder inside your download directory. Leave empty to use the root and organization rules.
+                  A relative subfolder inside the chosen download folder. Leave empty to use the folder root and organization rules.
                 </p>
               </div>
             </div>
@@ -970,6 +1019,13 @@ export function VideoReview({ info, settings, profiles }: VideoReviewProps) {
         </Tabs>
       </div>
 
+      <FolderPickerDialog
+        open={folderPickerOpen}
+        onOpenChange={setFolderPickerOpen}
+        value={options.outputRoot}
+        onChange={(path) => update({ outputRoot: path ?? "" })}
+        defaultRoot={settings.downloads.directory}
+      />
       <div className="border-t border-border/70 bg-popover/95 px-5 py-4 sm:px-6">
         {error && (
           <div

@@ -1,12 +1,16 @@
 import {
   Activity,
   ArrowLeftRight,
+  AudioLines,
   Captions,
+  Clapperboard,
   Download,
   HardDrive,
   History,
+  Image as ImageIcon,
   LayoutDashboard,
   LibraryBig,
+  ListChecks,
   ListMusic,
   RadioTower,
   Server,
@@ -39,9 +43,18 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    label: "Studio",
+    items: [
+      { to: "/converter", label: "Universal Converter", icon: ArrowLeftRight, chord: "t" },
+      { to: "/studio/image", label: "Image Studio", icon: ImageIcon, chord: "i" },
+      { to: "/studio/video", label: "Video Editor", icon: Clapperboard, chord: "v" },
+      { to: "/studio/audio", label: "Audio Editor", icon: AudioLines, chord: "m" },
+      { to: "/studio/queue", label: "Processing Queue", icon: ListChecks, chord: "q" },
+    ],
+  },
+  {
     label: "Tools",
     items: [
-      { to: "/converter", label: "Converter", icon: ArrowLeftRight, chord: "t" },
       { to: "/subtitles", label: "Subtitles", icon: Captions, chord: "u" },
       { to: "/history", label: "Download History", icon: History, chord: "h" },
       { to: "/engine", label: "Engine Diagnostics", icon: Activity, chord: "e" },

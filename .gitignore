@@ -16,6 +16,9 @@ secrets.json
 # Go
 /vendor/
 
+# Rust build outputs
+/rust/mediapump-processor/target/
+
 # Node / web tooling
 web/node_modules/
 web/coverage/

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/benaiah-muga/mediapump/internal/model"
+	"github.com/benaiah-muga/mediapump/internal/process"
 )
 
 type postProcessorInput struct {
@@ -40,12 +41,23 @@ func runPostProcessor(ctx context.Context, ffmpegPath string, input postProcesso
 	cmd.Stdout = io.Discard
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	configureProcess(cmd)
+	process.Configure(cmd)
 	cmd.Cancel = func() error {
-		return terminateProcess(cmd, false)
+		return process.Terminate(cmd, false)
 	}
 	cmd.WaitDelay = 5 * time.Second
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Start(); err != nil {
+		return &ProviderError{Tool: "engine", Output: "FFmpeg could not start: " + err.Error(), Err: err}
+	}
+	if err := process.Attach(cmd); err != nil {
+		_ = process.Terminate(cmd, true)
+		_ = cmd.Wait()
+		process.Release(cmd)
+		return &ProviderError{Tool: "engine", Output: "FFmpeg could not be attached to a process job: " + err.Error(), Err: err}
+	}
+	err = cmd.Wait()
+	process.Release(cmd)
+	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

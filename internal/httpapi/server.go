@@ -20,7 +20,6 @@ import (
 	"github.com/benaiah-muga/mediapump/internal/access"
 	"github.com/benaiah-muga/mediapump/internal/catalog"
 	"github.com/benaiah-muga/mediapump/internal/config"
-	"github.com/benaiah-muga/mediapump/internal/convert"
 	"github.com/benaiah-muga/mediapump/internal/engine"
 	"github.com/benaiah-muga/mediapump/internal/events"
 	"github.com/benaiah-muga/mediapump/internal/files"
@@ -31,6 +30,7 @@ import (
 	"github.com/benaiah-muga/mediapump/internal/queue"
 	"github.com/benaiah-muga/mediapump/internal/security"
 	"github.com/benaiah-muga/mediapump/internal/store"
+	"github.com/benaiah-muga/mediapump/internal/studio"
 )
 
 type Options struct {
@@ -43,7 +43,7 @@ type Options struct {
 	Files          *files.Service
 	Queue          *queue.Manager
 	Monitor        *monitor.Service
-	Convert        *convert.Service
+	Studio         *studio.Service
 	Notify         *notify.Service
 	Catalog        *catalog.Service
 	Bus            *events.Bus
@@ -64,7 +64,7 @@ type Server struct {
 	files          *files.Service
 	queue          *queue.Manager
 	monitor        *monitor.Service
-	convert        *convert.Service
+	studio         *studio.Service
 	notify         *notify.Service
 	catalog        *catalog.Service
 	bus            *events.Bus
@@ -88,7 +88,7 @@ func New(o Options) *Server {
 	}
 	return &Server{
 		store: o.Store, paths: o.Paths, secrets: o.Secrets, provider: o.Provider, access: o.Access,
-		library: o.Library, files: o.Files, queue: o.Queue, monitor: o.Monitor, convert: o.Convert,
+		library: o.Library, files: o.Files, queue: o.Queue, monitor: o.Monitor, studio: o.Studio,
 		notify: o.Notify, catalog: o.Catalog, bus: o.Bus, images: o.Images, log: o.Log, web: o.Web,
 		allowedOrigins: allowed, allowGeneric: o.AllowGeneric, startedAt: time.Now(),
 		shutdown: make(chan struct{}),
@@ -216,6 +216,26 @@ func (a *Server) apiRouter() chi.Router {
 		r.Post("/conversions/{id}/cancel", a.handleCancelConversion)
 		r.Post("/conversions/{id}/retry", a.handleRetryConversion)
 		r.Delete("/conversions/{id}", a.handleDeleteConversion)
+
+		r.Get("/studio/jobs", a.handleListStudioJobs)
+		r.Post("/studio/jobs", a.handleCreateStudioJob)
+		r.Post("/studio/jobs/reorder", a.handleReorderStudioJobs)
+		r.Get("/studio/jobs/{id}", a.handleGetStudioJob)
+		r.Post("/studio/jobs/{id}/pause", a.handleStudioJobAction(a.studio.Pause))
+		r.Post("/studio/jobs/{id}/resume", a.handleStudioJobAction(a.studio.Resume))
+		r.Post("/studio/jobs/{id}/cancel", a.handleStudioJobAction(a.studio.Cancel))
+		r.Post("/studio/jobs/{id}/retry", a.handleStudioJobAction(a.studio.Retry))
+		r.Delete("/studio/jobs/{id}", a.handleDeleteStudioJob)
+		r.Get("/studio/capabilities", a.handleStudioCapabilities)
+		r.Post("/studio/waveform", a.handleStudioWaveform)
+		r.Get("/studio/projects", a.handleListStudioProjects)
+		r.Post("/studio/projects", a.handleCreateStudioProject)
+		r.Get("/studio/projects/{id}", a.handleGetStudioProject)
+		r.Put("/studio/projects/{id}", a.handleUpdateStudioProject)
+		r.Delete("/studio/projects/{id}", a.handleDeleteStudioProject)
+		r.Get("/studio/projects/{id}/versions", a.handleListStudioProjectVersions)
+		r.Get("/studio/projects/{id}/versions/{version}", a.handleGetStudioProjectVersion)
+		r.Post("/studio/import", a.handleStudioImport)
 
 		r.Get("/notifications", a.handleListNotifications)
 		r.Post("/notifications/read-all", a.handleReadAllNotifications)
@@ -407,7 +427,7 @@ func writeFailure(w http.ResponseWriter, status int, failure access.Failure) {
 func (a *Server) handleServiceError(w http.ResponseWriter, err error) {
 	var qv *queue.ValidationError
 	var mv *monitor.ValidationError
-	var cv *convert.ValidationError
+	var cv *studio.ValidationError
 	var fv *files.ValidationError
 	var mf *monitor.FailureError
 	switch {
@@ -423,7 +443,7 @@ func (a *Server) handleServiceError(w http.ResponseWriter, err error) {
 		writeFailure(w, http.StatusUnprocessableEntity, mf.Failure)
 	case errors.Is(err, store.ErrBuiltinProfile):
 		writeError(w, http.StatusConflict, "builtin_profile", err.Error())
-	case errors.Is(err, queue.ErrInvalidState), errors.Is(err, queue.ErrJobActive), errors.Is(err, monitor.ErrBusy), errors.Is(err, convert.ErrInvalidState):
+	case errors.Is(err, queue.ErrInvalidState), errors.Is(err, queue.ErrJobActive), errors.Is(err, monitor.ErrBusy), errors.Is(err, studio.ErrInvalidState):
 		writeError(w, http.StatusConflict, "invalid_state", err.Error())
 	case errors.Is(err, monitor.ErrAlreadySaved), errors.Is(err, monitor.ErrChannelAlreadySaved):
 		writeError(w, http.StatusConflict, "already_saved", err.Error())

@@ -2,7 +2,7 @@
 
 **Bring it down. Keep it yours.**
 
-A local-first YouTube, TikTok, and Instagram media downloader, library, and FFmpeg converter with a persistent Go daemon and an installable Progressive Web App.
+A local-first YouTube, TikTok, and Instagram downloader, library, and Rust-powered media studio with a persistent Go daemon, shared processing queue, and installable Progressive Web App.
 
 [![CI](https://github.com/benaiah-muga/mediapump/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/benaiah-muga/mediapump/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-D6A756.svg)](LICENSE)
@@ -18,7 +18,7 @@ Mediapump is not a browser tab that holds your queue hostage. It is a durable lo
 - Paste one or many links, inspect formats, subtitles, and destinations, then queue them.
 - The daemon extracts, downloads, merges, retries, organizes, tags, and records everything in SQLite.
 - Close the browser and the queue keeps running. Restart the machine and unfinished work resumes.
-- Bring the finished media back into the app: play it, search it, favorite it, tag it, put it in collections, attach subtitles, or convert it.
+- Bring the finished media back into the app: play it, search it, favorite it, tag it, put it in collections, attach subtitles, edit images, or build video and audio projects.
 - Automate YouTube playlists and channels. Follow creators, filter by duration, ignore Shorts, embed or save subtitles, and only download the new stuff.
 - Everything stays on your machine. No Mediapump account, no telemetry, no cloud library, no bundled analytics.
 
@@ -58,7 +58,7 @@ The URL composer accepts YouTube videos, Shorts, playlists, and channels; TikTok
 ### A native engine with no external downloader
 
 - Extraction, format selection, media downloads, filename rendering, subtitles, thumbnails, and metadata sidecars are implemented in-process in Go.
-- FFmpeg and FFprobe remain the only external media executables. They handle merging, remuxing, audio extraction, subtitle/cover embedding, metadata, and conversion.
+- FFmpeg and FFprobe remain the external codec and container executables. The local Rust `mediapump-processor` sidecar handles image processing, media analysis, waveforms, and project renders. Neither is an external downloader.
 - No external downloader binary, Python runtime, or update endpoint is required. Diagnostic failures distinguish platform verification, cookies, rate limits, unavailable formats, and FFmpeg problems.
 - Instagram and TikTok thumbnails are fetched through an allowlist in the daemon image proxy, so the PWA still makes no third-party requests.
 - The same engine is available from `mediapumpd download`, including format inspection, for scripted use.
@@ -78,13 +78,20 @@ The URL composer accepts YouTube videos, Shorts, playlists, and channels; TikTok
 - SQLite-backed library records with ffprobe metadata: duration, dimensions, frame rate, codecs, container, size, and fingerprint.
 - Thumbnails, watch progress, favorites, tags, categories, collections, duplicates, and missing-file detection.
 - Built-in player with playback-speed control, subtitle-track selection, and resume position. Native Range streaming means no full-file download is required.
+- Images are first-class library items with thumbnails, dimensions, a detail viewer, media-type filters, and links back to their source and editor project.
+- Derived files remember their source and project, so edits stay understandable and non-destructive.
 - Reconcile the library with disk after external moves, renames, or manual copies.
 - Import existing media from managed folders and scan for `.vtt` / `.srt` sidecars.
 - Playback fallback for unsupported browser codecs with one-click conversion or opening in the system player.
 
 ### Tools that stay in the loop
 
-- **Converter:** FFmpeg-backed MP4, WebM, MKV, MP3, M4A, WAV, FLAC, and Opus targets. Copy/remux, balanced, high-quality, and small-size modes; audio bitrate and height caps; persistent queue; converted files land back in the library.
+- **Studio queue:** One persistent worker for conversions, image edits, frame extraction, and project exports. Pause, resume, cancel, retry, delete, and reorder with priority. Jobs survive closing the window and restarting the daemon.
+- **Universal Converter:** Video, audio, image, and frame jobs with format, container, codec, bitrate, resolution, trim, speed, filters, text watermark, subtitle, audio replacement, and output-folder controls. Uploads from this computer land in the library.
+- **Image Studio:** Live canvas preview with crop, resize, rotate, flip, color, blur, sharpen, border, padding, rounded corners, text, and image watermarks. Batch presets, contact sheets, GIF frame extraction, project versions, and JSON import/export are included.
+- **Video Editor:** Multitrack timeline with video clips, separate audio tracks, text and image overlays, subtitle tracks, trimming, splitting, fades, color, and codec controls. Rust composes the final render.
+- **Audio Editor:** Multitrack timeline with waveform preview, drag and trim, splitting, speed, pitch, fades, reverse, silence removal, noise reduction, mixing, normalization, and export.
+- **Per-download output folders:** Each review can choose an absolute folder, skip organization rules, and keep a destination subfolder. The same folder selection is available on Studio jobs.
 - **Playlists:** Save a YouTube playlist, review its items, configure automatic checks and automatic new-item downloads, inspect sync history, and manually trigger a sync.
 - **Channels:** Monitor YouTube uploads, ignore Shorts, filter by duration, apply channel-specific subtitle behavior, queue detected uploads manually, and track check history.
 - **Subtitles:** List discovered subtitle sidecars, download them directly, or remove them from disk and the library record.
@@ -106,7 +113,8 @@ The URL composer accepts YouTube videos, Shorts, playlists, and channels; TikTok
 
 - The Go daemon (`mediapumpd`) is the source of truth. The PWA is a control surface served from the same loopback origin as the API.
 - The service worker caches the app shell for offline launch; it never caches API responses or media.
-- The engine downloads over HTTP with bounded contexts and resumable partial files. Partial streams survive automatic retries and pause/cancel and are removed after a terminal failure or successful download. FFmpeg and FFprobe run with bounded contexts and process-group cancellation. Paths and format IDs are validated.
+- The engine downloads over HTTP with bounded contexts and resumable partial files. Partial streams survive automatic retries and pause/cancel and are removed after a terminal failure or successful download. FFmpeg, FFprobe, and the Rust processor run with bounded contexts and process-tree cancellation (process groups on Unix, Job Objects on Windows). Paths and format IDs are validated.
+- The Rust processor receives a structured JSON request over standard input and returns progress events. It is invoked directly, never through a shell, and writes through a hidden per-job staging folder before the daemon moves final files and ingests them.
 - Cookie access is legitimate session reuse only. There is no CAPTCHA solving, DRM circumvention, or authentication bypass logic anywhere in the project.
 - The daemon binds to loopback, validates the Host header, rejects cross-site API requests, signs HttpOnly/SameSite=Strict browser sessions, and uses a persistent private bearer token for scripted access.
 
@@ -123,9 +131,17 @@ The URL composer accepts YouTube videos, Shorts, playlists, and channels; TikTok
 | --- | --- |
 | ![Library grid with search, filters, and favorite controls](docs/screenshots/library.png) | ![Library detail dialog with a browser player, metadata, tags, and collection controls](docs/screenshots/library-detail.png) |
 
-| Converter | Settings |
+| Studio Converter | Settings |
 | --- | --- |
-| ![Converter form and recent conversions](docs/screenshots/converter.png) | ![Settings page with theme and browser integration](docs/screenshots/settings.png) |
+| ![Universal Converter form and processing queue](docs/screenshots/converter.png) | ![Settings page with theme and browser integration](docs/screenshots/settings.png) |
+
+| Image Studio | Video Editor |
+| --- | --- |
+| ![Image Studio with live canvas preview and editing controls](docs/screenshots/image-studio.png) | ![Video Editor timeline with video and audio tracks](docs/screenshots/video-editor.png) |
+
+| Audio Editor | Processing Queue |
+| --- | --- |
+| ![Audio Editor timeline with waveform and playback controls](docs/screenshots/audio-editor.png) | ![Shared processing queue with job controls](docs/screenshots/processing-queue.png) |
 
 <p align="center">
   <img src="docs/screenshots/mobile-overview.png" alt="Mediapump on a phone-sized viewport" width="320">
@@ -141,18 +157,19 @@ flowchart LR
     API --> Queue[Queue manager]
     API --> Library[Library service]
     API --> Monitor[Playlist & channel monitor]
-    API --> Convert[FFmpeg conversion queue]
+    API --> Studio[Shared studio queue]
     API --> Files[Guarded file service]
     API --> Notify[Notifications]
     Queue --> Provider[Native engine]
     Queue --> Library
-    Convert --> FFmpeg[FFmpeg / FFprobe]
+    Studio --> Processor[Rust mediapump-processor]
+    Studio --> FFmpeg[FFmpeg / FFprobe]
     Library --> SQLite[(SQLite)]
     Queue --> SQLite
     Monitor --> SQLite
-    Convert --> SQLite
+    Studio --> SQLite
     Provider --> Disk[(Download folder)]
-    Convert --> Disk
+    Studio --> Disk
     Files --> Disk
     SQLite --> API
     API -->|SSE events| User
@@ -169,6 +186,7 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the component map, data fl
 | Tool | Version | Notes |
 | --- | --- | --- |
 | Go | 1.26+ | Builds the daemon. The module currently targets Go 1.26. |
+| Rust | 1.91.0 | Builds `mediapump-processor`. The repository pins the toolchain in `rust-toolchain.toml`. |
 | Node.js | 24+ | Builds the PWA. `pnpm` 11.x is expected. |
 | pnpm | 11.9+ | `corepack enable pnpm` is one way to get it. |
 | FFmpeg + FFprobe | 4.x+ | Merging, audio extraction, subtitles, thumbnails, and conversions. Set `MEDIAPUMP_FFMPEG_PATH` / `MEDIAPUMP_FFPROBE_PATH` if they are outside `PATH`. |
@@ -180,23 +198,20 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the component map, data fl
 git clone https://github.com/benaiah-muga/mediapump.git
 cd mediapump
 
-# 1. Build the installable PWA into internal/webui/dist
-cd web
-pnpm install
-pnpm build
-cd ..
+# 1. Install PWA dependencies once
+make install-web
 
-# 2. Build the daemon with the PWA embedded
-go build -o bin/mediapumpd ./cmd/mediapumpd
+# 2. Build the PWA, the Rust processor, and the daemon
+make build
 
-# 3. Install the command for your user (defaults to ~/.local/bin)
+# 3. Install mediapumpd and mediapump-processor for your user (defaults to ~/.local/bin)
 make install
 
 # 4. Start it, and open the app in your browser
 mediapumpd serve --open
 ```
 
-`make install` places `mediapumpd` in `~/.local/bin` by default. Use `make install BINDIR=/usr/local/bin` or another directory on your `PATH` if you prefer. The target warns when the destination is not currently on `PATH`; add it to your shell profile and open a new shell. The checkout-local binary remains available as `./bin/mediapumpd`. The command is intentionally installed separately so `install-service` points at a stable path instead of a repository checkout.
+`make install` places `mediapumpd` and `mediapump-processor` in `~/.local/bin` by default. Use `make install BINDIR=/usr/local/bin` or another directory on your `PATH` if you prefer. The target warns when the destination is not currently on `PATH`; add it to your shell profile and open a new shell. The checkout-local binaries remain available as `./bin/mediapumpd` and `./bin/mediapump-processor`. The pair is installed together so the daemon finds its processor beside itself and `install-service` points at a stable path instead of a repository checkout.
 
 The daemon creates its private data directory and a download folder on first run, seeds built-in profiles, and serves the app at **http://127.0.0.1:8787** or at the port saved by the previous run. With no explicit address, it falls back to the next free loopback port when that port is occupied and records the effective port in the data directory.
 
@@ -204,14 +219,15 @@ The Makefile wraps the common steps:
 
 ```bash
 make install-web  # first time: install PWA dependencies
-make build        # build PWA, then build daemon
-make install      # build and install mediapumpd to ~/.local/bin
+make processor    # build the Rust mediapump-processor engine
+make build        # build PWA, Rust processor, then daemon
+make install      # build and install daemon + processor to ~/.local/bin
 make run          # build and run, opening the app
-make test         # go test ./... and web unit tests
+make test         # go test ./..., web tests, and Rust tests
 make gates        # run every release gate in scripts/gates
 ```
 
-`make build` deliberately builds the PWA before the daemon. The daemon embeds `internal/webui/dist` with `go:embed`; building Go first can embed an older shell.
+`make build` deliberately builds the PWA and Rust processor before the daemon. The daemon embeds `internal/webui/dist` with `go:embed`; building Go first can embed an older shell. `mediapump-processor` is resolved from `MEDIAPUMP_PROCESSOR_PATH`, the Engine setting, beside `mediapumpd`, or from `PATH`.
 
 ### First run
 
@@ -309,8 +325,8 @@ Settings include:
 - Bandwidth cap, rate windows, and a start-only download window.
 - Per-event notification settings for desktop and browser delivery.
 - Access mode (`none`, browser cookies, or an uploaded cookies.txt), browser and profile name.
-- FFmpeg and FFprobe paths.
-- Converter defaults and keyboard shortcuts.
+- FFmpeg and FFprobe paths, plus the optional Rust processor path.
+- Processing concurrency, conversion defaults, and keyboard shortcuts.
 
 **Exporting** settings produces sanitized JSON: settings and profiles only, never cookies, tokens, session material, or history. **Importing** validates the file server-side, strips access credentials, keeps built-ins, and de-duplicates custom profile names. **Reset all settings** restores defaults but keeps the current download folder, custom profiles, files, library, playlists, channel history, and download history.
 
@@ -321,8 +337,8 @@ The project uses seven explicit release gates. Their definitions and current evi
 ```bash
 node scripts/gates/go-quality.mjs         # go vet, tests, build
 node scripts/gates/web-quality.mjs        # typecheck, unit tests, lint, production build
-node scripts/gates/media-pipeline.mjs     # native download, CLI, and FFmpeg conversion on local fixtures
-node scripts/gates/browser-e2e.mjs        # production PWA, browser flow, install invitation, API guards, axe scan
+node scripts/gates/media-pipeline.mjs     # native download, CLI, FFmpeg conversion, and studio job APIs on local fixtures
+node scripts/gates/browser-e2e.mjs        # production PWA, download and studio flows, install invitation, API guards, axe scan
 node scripts/gates/port-resilience.mjs    # fallback ports, saved port, first-run opener, strict explicit address
 node scripts/gates/platform-extractors.mjs # fixture extractor and selection tests for YouTube, TikTok, Instagram, and generic media
 node scripts/gates/repo-hygiene.mjs       # docs, AGENTS.md, PWA assets, metadata, em dash policy
@@ -335,12 +351,13 @@ The required gates use local fixtures and do not require live platform network a
 3. Run the daemon with `--allow-generic-urls` for the media pipeline flow.
 4. Queue, download, ingest, and convert through the same API the UI uses.
 5. Verify output files with ffprobe.
-6. Download the fixture through the command-line downloader, confirm library ingestion, verify concurrent same-command locking, and install the command to a temporary PATH.
-7. For the browser gate, launch Chrome through Playwright, verify installability metadata and the service worker, complete a download from the composer to the library, confirm the install invitation, and run axe over the main view.
+6. Exercise the Rust engine through studio capabilities, waveform, image batch, contact sheet, frame extraction, and versioned project APIs.
+7. Download the fixture through the command-line downloader, confirm library ingestion, verify concurrent same-command locking, and install the command to a temporary PATH.
+8. For the browser gate, launch Chrome through Playwright, verify installability metadata and the service worker, complete a download with a custom output folder, run the converter, Image Studio, Video Editor, Audio Editor, queue, and settings, confirm the install invitation, and run axe over each new view.
 
-Go tests cover URL recognition and normalization, format selection and Smart Quality, portrait resolution caps, bounded range downloads, resume, range mismatches and 416 recovery, YouTube client and media-header selection, CLI argument parsing, templates, locking, analysis retries, and terminal sanitization, safe path organization, access-failure classification, cookie validation, settings/profile validation, CSRF/auth/host/origin guards, cookie upload/sanitization, config import, safe file operations, queue API behavior, and image-proxy host rules. Frontend tests cover byte/time formatting, link extraction, and the client Smart Quality mirror.
+Go tests cover URL recognition and normalization, format selection and Smart Quality, portrait resolution caps, bounded range downloads, resume, range mismatches and 416 recovery, YouTube client and media-header selection, CLI argument parsing, templates, locking, analysis retries, and terminal sanitization, safe path organization, access-failure classification, cookie validation, settings/profile validation, CSRF/auth/host/origin guards, cookie upload/sanitization, config import, safe file operations, queue API behavior, image-proxy host rules, per-download output roots, image library ingest, studio validation, shared-job state, priority ordering, and versioned project persistence. Rust tests cover image filters, image format and dimension math, color parsing, FFmpeg stream parsing, codec selection, audio and video filter chains, project totals, and audio mixing. Frontend tests cover byte/time formatting, link extraction, and the client Smart Quality mirror.
 
-CI configuration is in [.github/workflows/ci.yml](.github/workflows/ci.yml). It runs the gates on Linux with Chrome, Node.js, Go, and FFmpeg. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the local development loop and how to add tests.
+CI configuration is in [.github/workflows/ci.yml](.github/workflows/ci.yml). It runs the gates on Linux with Chrome, Node.js, Go, Rust, and FFmpeg, including a Rust test pass, and runs the process-tree test on a Windows runner. The release workflow builds the Rust processor natively for each supported platform and packages it with the matching daemon. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the local development loop and how to add tests.
 
 ## Known limits
 
@@ -348,6 +365,9 @@ CI configuration is in [.github/workflows/ci.yml](.github/workflows/ci.yml). It 
 - Some Instagram reels do not expose a video stream in the public embed without a signed-in browser session. TikTok can present a verification page. In both cases Mediapump reports the limitation and asks for legitimate browser cookies rather than solving a challenge.
 - YouTube channel previews combine the RSS feed with the first uploads page. Full channel-history pagination is not implemented yet; playlist previews do follow continuation pages.
 - Download and post-processing behavior depends on FFmpeg and FFprobe being installed. Conversion/remux support is bounded by what those tools can handle.
+- Image processing and project renders need `mediapump-processor` installed beside `mediapumpd` or configured in Settings. The binary is built by `make processor` and shipped in release archives.
+- The video and audio previews play the active clip and separate tracks. Final overlays, subtitles, fades, silence removal, pitch, and loudness normalization are applied by the Rust export. WASM live previews were evaluated and intentionally not added for v0.2.2; Canvas and native browser media are the preview paths.
+- Image metadata preservation is best effort for JPEG, PNG, WebP, and TIFF; other formats strip metadata.
 - Remote access is intentionally not supported in v0.2.
 
 ## Security and responsible use

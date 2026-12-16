@@ -12,8 +12,8 @@ import (
 	"github.com/benaiah-muga/mediapump/internal/model"
 )
 
-const librarySelect = `SELECT id, job_id, path, root, title, description, channel, channel_id, platform, duration,
-	width, height, fps, video_codec, audio_codec, container, format_label, size, fingerprint, subtitle_files,
+const librarySelect = `SELECT id, job_id, kind, source_file_id, project_id, path, root, title, description, channel, channel_id,
+	platform, duration, width, height, fps, video_codec, audio_codec, container, format_label, size, fingerprint, subtitle_files,
 	category, tags, playlist_id, playlist_title, source_url, video_id, upload_date, favorite, missing, watched,
 	watch_position, downloaded_at, created_at, updated_at FROM library_files`
 
@@ -21,6 +21,7 @@ type LibraryFilter struct {
 	Query        string
 	Channel      string
 	Category     string
+	Kind         string
 	Tag          string
 	PlaylistID   string
 	CollectionID string
@@ -55,7 +56,7 @@ func scanLibrary(row rowScanner) (*model.LibraryFile, error) {
 	f := &model.LibraryFile{}
 	var subtitles, tags string
 	var favorite, missing, watched int
-	if err := row.Scan(&f.ID, &f.JobID, &f.Path, &f.Root, &f.Title, &f.Description, &f.Channel, &f.ChannelID,
+	if err := row.Scan(&f.ID, &f.JobID, &f.Kind, &f.SourceFileID, &f.ProjectID, &f.Path, &f.Root, &f.Title, &f.Description, &f.Channel, &f.ChannelID,
 		&f.Platform, &f.Duration, &f.Width, &f.Height, &f.FPS, &f.VideoCodec, &f.AudioCodec, &f.Container,
 		&f.FormatLabel, &f.Size, &f.Fingerprint, &subtitles, &f.Category, &tags, &f.PlaylistID, &f.PlaylistTitle,
 		&f.SourceURL, &f.VideoID, &f.UploadDate, &favorite, &missing, &watched, &f.WatchPosition, &f.DownloadedAt,
@@ -118,6 +119,9 @@ func (s *Store) annotateLibrary(files []*model.LibraryFile) error {
 		return err
 	}
 	for _, f := range files {
+		if f.Kind == "" {
+			f.Kind = inferLibraryKind(f)
+		}
 		if f.Fingerprint != "" {
 			f.DuplicateCount = dupCounts[f.Fingerprint]
 		}
@@ -145,6 +149,10 @@ func (s *Store) buildLibraryWhere(f LibraryFilter) (string, []any) {
 	}
 	if v := strings.TrimSpace(f.Category); v != "" {
 		where = append(where, "category = ?")
+		args = append(args, v)
+	}
+	if v := strings.TrimSpace(f.Kind); v != "" {
+		where = append(where, "kind = ?")
 		args = append(args, v)
 	}
 	if v := strings.TrimSpace(f.Tag); v != "" {
@@ -307,12 +315,12 @@ func (s *Store) CreateLibraryFile(f model.LibraryFile) (*model.LibraryFile, erro
 	}
 	subs, _ := json.Marshal(f.SubtitleFiles)
 	tags, _ := json.Marshal(f.Tags)
-	_, err := s.db.Exec(`INSERT INTO library_files (id, job_id, path, root, title, description, channel, channel_id,
+	_, err := s.db.Exec(`INSERT INTO library_files (id, job_id, kind, source_file_id, project_id, path, root, title, description, channel, channel_id,
 		platform, duration, width, height, fps, video_codec, audio_codec, container, format_label, size, fingerprint,
 		subtitle_files, category, tags, playlist_id, playlist_title, source_url, video_id, upload_date, favorite, missing,
 		watched, watch_position, downloaded_at, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		f.ID, f.JobID, f.Path, f.Root, f.Title, f.Description, f.Channel, f.ChannelID, f.Platform, f.Duration,
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		f.ID, f.JobID, f.Kind, f.SourceFileID, f.ProjectID, f.Path, f.Root, f.Title, f.Description, f.Channel, f.ChannelID, f.Platform, f.Duration,
 		f.Width, f.Height, f.FPS, f.VideoCodec, f.AudioCodec, f.Container, f.FormatLabel, f.Size, f.Fingerprint,
 		string(subs), f.Category, string(tags), f.PlaylistID, f.PlaylistTitle, f.SourceURL, f.VideoID, f.UploadDate,
 		boolInt(f.Favorite), boolInt(f.Missing), boolInt(f.Watched), f.WatchPosition, f.DownloadedAt, f.CreatedAt, f.UpdatedAt)
@@ -612,3 +620,22 @@ func (s *Store) RemoveFilesFromCollection(collectionID string, fileIDs []string)
 
 // DeleteJobIfOrphan is a helper used when a file is removed.
 var ErrLibraryFileNotFound = errors.New("library file not found")
+
+func inferLibraryKind(f *model.LibraryFile) string {
+	if f == nil {
+		return ""
+	}
+	container := strings.ToLower(strings.TrimSpace(f.Container))
+	switch container {
+	case "jpg", "jpeg", "png", "webp", "avif", "bmp", "tiff", "tif", "gif", "heic", "heif", "ico", "svg":
+		return "image"
+	case "mp3", "m4a", "opus", "flac", "wav", "ogg", "aac", "wma", "aiff":
+		if f.Width == 0 && f.Height == 0 {
+			return "audio"
+		}
+	}
+	if f.Width > 0 || f.Height > 0 {
+		return "video"
+	}
+	return "audio"
+}

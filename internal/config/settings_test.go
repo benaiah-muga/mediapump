@@ -77,6 +77,7 @@ func TestValidateSettingsRejectsInvalidValues(t *testing.T) {
 			s.Access.BrowserProfile = "bad/name"
 		}, "browser profile"},
 		{"engine path newline", func(s *Settings) { s.Engine.FFmpegPath = "/tmp/ffmpeg\npath" }, "FFmpeg path"},
+		{"processor path newline", func(s *Settings) { s.Engine.ProcessorPath = "/tmp/processor\npath" }, "Rust processor path"},
 		{"converter absolute", func(s *Settings) { s.Converter.OutputDirectory = "/tmp/converted" }, "relative folder"},
 		{"converter traversal", func(s *Settings) { s.Converter.OutputDirectory = "../converted" }, "parent-directory"},
 		{"shortcut empty keys", func(s *Settings) { s.Shortcuts[0].Keys = "" }, "valid key combination"},
