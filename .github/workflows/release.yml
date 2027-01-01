@@ -60,7 +60,7 @@ jobs:
         run: cargo build --release --manifest-path rust/mediapump-processor/Cargo.toml
 
       - name: Upload processor artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: processor-${{ matrix.goos }}-${{ matrix.goarch }}
           path: rust/mediapump-processor/target/release/mediapump-processor${{ matrix.ext }}
